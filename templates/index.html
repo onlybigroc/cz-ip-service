@@ -608,13 +608,13 @@
     // 复制按钮功能
     if (githubCopyBtn && githubRepoUrl) {
         githubCopyBtn.addEventListener('click', function() {
-            copyToClipboard(this, githubRepoUrl);
+            copyToClipboard(githubRepoUrl);
         });
     }
 
     if (giteeCopyBtn && giteeRepoUrl) {
         giteeCopyBtn.addEventListener('click', function() {
-            copyToClipboard(this, giteeRepoUrl);
+            copyToClipboard(giteeRepoUrl);
         });
     }
     // 更新指标数据（从GetMetrics API获取真实数据）
