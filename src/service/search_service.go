@@ -7,14 +7,15 @@ import (
 	"cz-ip-service/src/vo"
 	"encoding/json"
 	"fmt"
-	"github.com/caarlos0/env/v11"
-	"github.com/gin-gonic/gin"
 	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/caarlos0/env/v11"
+	"github.com/gin-gonic/gin"
 )
 
 type SearchService struct {
@@ -22,6 +23,7 @@ type SearchService struct {
 	LatestVersion string
 	IPV4Search    *czdb.DbSearcher
 	IPV6Search    *czdb.DbSearcher
+	RedisCache    *RedisCacheService
 }
 
 func NewSearchService() *SearchService {
@@ -41,6 +43,13 @@ func NewSearchService() *SearchService {
 		panic(err)
 	}
 	utils.Log.Infof("czdb init complete, latestVersion: %v", service.LatestVersion)
+
+	// 初始化Redis缓存
+	service.RedisCache = NewRedisCacheService(service.Config)
+	if service.Config.RedisEnabled {
+		utils.Log.Infof("Redis cache initialized, address: %v", service.Config.RedisAddr)
+	}
+
 	return service
 }
 
@@ -160,6 +169,16 @@ func (s *SearchService) Search(ctx *gin.Context, ip string) (*vo.IPInfo, error) 
 	if strings.Trim(ip, " ") == "" {
 		ip = ctx.ClientIP()
 	}
+
+	// 检查Redis缓存
+	if s.Config.RedisEnabled {
+		if cachedInfo, found := s.RedisCache.Get(ip); found {
+			// 更新访问时间
+			cachedInfo.Time = time.Since(start).Microseconds()
+			return cachedInfo, nil
+		}
+	}
+
 	// 检查IP类型
 	ipType := s.CheckIpVersion(ip)
 	if ipType == constant.Invalid {
@@ -180,6 +199,12 @@ func (s *SearchService) Search(ctx *gin.Context, ip string) (*vo.IPInfo, error) 
 	}
 	ipInfoVO := vo.NewInfo(ipInfoStr, ip)
 	ipInfoVO.Time = time.Since(start).Microseconds()
+
+	// 写入Redis缓存
+	if s.Config.RedisEnabled {
+		_ = s.RedisCache.Set(ip, ipInfoVO)
+	}
+
 	return ipInfoVO, nil
 }
 
@@ -264,4 +289,15 @@ func (s *SearchService) GetCZLatestVersion() (string, error) {
 		return "", err
 	}
 	return version.Data, nil
+}
+
+// Close 关闭所有连接
+func (s *SearchService) Close() {
+	// 关闭数据库连接
+	_ = s._UnLoadDBFile()
+
+	// 关闭Redis连接
+	if s.RedisCache != nil {
+		s.RedisCache.Close()
+	}
 }

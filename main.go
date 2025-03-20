@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"cz-ip-service/src/api"
+	"cz-ip-service/src/metrics"
 	"cz-ip-service/src/service"
 	"cz-ip-service/src/utils"
 	"errors"
@@ -29,6 +30,25 @@ func main() {
 	if SearchService == nil {
 		SearchService = service.NewSearchService()
 	}
+
+	// 初始化Metrics Redis存储
+	if SearchService.Config.MetricsRedisEnabled {
+		err := metrics.InitRedisClient(
+			SearchService.Config.RedisAddr,
+			SearchService.Config.RedisPassword,
+			SearchService.Config.RedisDB,
+		)
+		if err != nil {
+			utils.Log.Warnf("Failed to initialize metrics Redis storage: %v", err)
+		} else {
+			utils.Log.Info("Metrics Redis storage initialized")
+			// 启动定期保存
+			interval := time.Duration(SearchService.Config.MetricsSaveInterval) * time.Second
+			metrics.ScheduleMetricsPersistence(interval)
+			utils.Log.Infof("Metrics will be saved every %v", interval)
+		}
+	}
+
 	host := "0.0.0.0"
 	port := "80"
 	if os.Getenv("HOST") != "" {
@@ -65,6 +85,15 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 	utils.Log.Info("Shutting down server...")
+
+	// 关闭服务连接
+	utils.Log.Info("Closing service connections...")
+	if SearchService != nil {
+		SearchService.Close()
+	}
+
+	// 关闭Metrics Redis连接
+	metrics.CloseRedisClient()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

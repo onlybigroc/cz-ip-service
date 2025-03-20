@@ -7,4 +7,15 @@ type Config struct {
 	DbPath       string `env:"dbPath" envDefault:"./cz_db"`             // 数据库路径
 	V4File       string `env:"v4File" envDefault:"cz88_public_v4.czdb"` // 数据库文件 v4
 	V6File       string `env:"v6File" envDefault:"cz88_public_v6.czdb"` // 数据库文件 v6
+
+	// Redis配置
+	RedisAddr      string `env:"REDIS_ADDR" envDefault:"localhost:6379"` // Redis地址
+	RedisPassword  string `env:"REDIS_PASSWORD" envDefault:""`           // Redis密码
+	RedisDB        int    `env:"REDIS_DB" envDefault:"0"`                // Redis数据库
+	RedisCacheTime int    `env:"REDIS_CACHE_TIME" envDefault:"86400"`    // Redis缓存时间(秒)，默认24小时
+	RedisEnabled   bool   `env:"REDIS_ENABLED" envDefault:"false"`       // 是否启用Redis缓存
+
+	// Metrics持久化配置
+	MetricsRedisEnabled bool  `env:"METRICS_REDIS_ENABLED" envDefault:"false"` // 是否启用Metrics Redis存储
+	MetricsSaveInterval int64 `env:"METRICS_SAVE_INTERVAL" envDefault:"300"`   // Metrics保存间隔(秒)，默认5分钟
 }
