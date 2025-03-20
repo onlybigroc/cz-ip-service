@@ -4,6 +4,7 @@ import (
 	"context"
 	"cz-ip-service/src/utils"
 	"encoding/json"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,19 +42,8 @@ const (
 )
 
 // InitRedisClient 初始化Redis客户端用于metrics永久存储
-func InitRedisClient(addr, password string, db int) error {
-	redisClient = redis.NewClient(&redis.Options{
-		Addr:     addr,
-		Password: password,
-		DB:       db,
-	})
-
-	// 测试连接
-	_, err := redisClient.Ping(redisCtx).Result()
-	if err != nil {
-		return err
-	}
-
+func InitRedisClient(_redisClient *redis.Client) error {
+	redisClient = _redisClient
 	// 尝试加载现有数据
 	return LoadMetricsFromRedis()
 }
@@ -66,7 +56,7 @@ func LoadMetricsFromRedis() error {
 
 	data, err := redisClient.Get(redisCtx, MetricsRedisKey).Result()
 	if err != nil {
-		if err == redis.Nil {
+		if errors.Is(err, redis.Nil) {
 			// 键不存在，不是错误
 			return nil
 		}

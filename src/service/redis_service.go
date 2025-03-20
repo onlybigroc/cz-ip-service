@@ -12,7 +12,7 @@ import (
 
 // RedisCacheService Redis缓存服务
 type RedisCacheService struct {
-	client     *redis.Client
+	Client     *redis.Client
 	config     *vo.Config
 	expiration time.Duration
 	enabled    bool
@@ -32,29 +32,28 @@ func NewRedisCacheService(config *vo.Config) *RedisCacheService {
 		return service
 	}
 
-	service.client = redis.NewClient(&redis.Options{
+	service.Client = redis.NewClient(&redis.Options{
 		Addr:     config.RedisAddr,
 		Password: config.RedisPassword,
 		DB:       config.RedisDB,
 	})
 
 	// 测试连接
-	_, err := service.client.Ping(service.ctx).Result()
+	_, err := service.Client.Ping(service.ctx).Result()
 	if err != nil {
-		service.enabled = false
+		panic(err)
 	}
-
 	return service
 }
 
 // Get 获取缓存的IP信息
 func (r *RedisCacheService) Get(ip string) (*vo.IPInfo, bool) {
-	if !r.enabled || r.client == nil {
+	if !r.enabled || r.Client == nil {
 		return nil, false
 	}
 
 	key := "ip:" + ip
-	val, err := r.client.Get(r.ctx, key).Result()
+	val, err := r.Client.Get(r.ctx, key).Result()
 	if err != nil {
 		metrics.RecordCacheMiss()
 		return nil, false
@@ -73,7 +72,7 @@ func (r *RedisCacheService) Get(ip string) (*vo.IPInfo, bool) {
 
 // Set 设置IP信息缓存
 func (r *RedisCacheService) Set(ip string, info *vo.IPInfo) error {
-	if !r.enabled || r.client == nil {
+	if !r.enabled || r.Client == nil {
 		return nil
 	}
 
@@ -83,12 +82,12 @@ func (r *RedisCacheService) Set(ip string, info *vo.IPInfo) error {
 		return err
 	}
 
-	return r.client.Set(r.ctx, key, data, r.expiration).Err()
+	return r.Client.Set(r.ctx, key, data, r.expiration).Err()
 }
 
 // Close 关闭Redis连接
 func (r *RedisCacheService) Close() {
-	if r.enabled && r.client != nil {
-		r.client.Close()
+	if r.enabled && r.Client != nil {
+		r.Client.Close()
 	}
 }

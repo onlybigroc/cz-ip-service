@@ -32,12 +32,8 @@ func main() {
 	}
 
 	// 初始化Metrics Redis存储
-	if SearchService.Config.MetricsRedisEnabled {
-		err := metrics.InitRedisClient(
-			SearchService.Config.RedisAddr,
-			SearchService.Config.RedisPassword,
-			SearchService.Config.RedisDB,
-		)
+	if SearchService.Config.RedisEnabled && SearchService.Config.MetricsRedisEnabled {
+		err := metrics.InitRedisClient(SearchService.RedisCache.Client)
 		if err != nil {
 			utils.Log.Warnf("Failed to initialize metrics Redis storage: %v", err)
 		} else {
