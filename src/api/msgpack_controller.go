@@ -6,6 +6,7 @@ import (
 	"cz-ip-service/src/service"
 	"cz-ip-service/src/utils"
 	"cz-ip-service/src/vo"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -79,7 +80,7 @@ func (c *MsgPackController) BatchSearch(ctx *gin.Context) {
 
 	valid, errMsg := utils.ValidateIPList(req.IPs, 100)
 	if !valid {
-		ctx.Data(http.StatusBadRequest, binding.MIMEMSGPACK2, res.ErrorMsgpack(fmt.Errorf(errMsg)))
+		ctx.Data(http.StatusBadRequest, binding.MIMEMSGPACK2, res.ErrorMsgpack(errors.New(errMsg)))
 		return
 	}
 

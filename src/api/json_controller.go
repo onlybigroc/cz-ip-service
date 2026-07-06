@@ -6,6 +6,7 @@ import (
 	"cz-ip-service/src/service"
 	"cz-ip-service/src/utils"
 	"cz-ip-service/src/vo"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -76,7 +77,7 @@ func (c *SearchController) BatchSearch(ctx *gin.Context) {
 
 	valid, errMsg := utils.ValidateIPList(req.IPs, 100)
 	if !valid {
-		ctx.JSON(http.StatusBadRequest, res.Error(fmt.Errorf(errMsg)))
+		ctx.JSON(http.StatusBadRequest, res.Error(errors.New(errMsg)))
 		return
 	}
 
