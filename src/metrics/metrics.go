@@ -5,6 +5,7 @@ import (
 	"cz-ip-service/src/utils"
 	"encoding/json"
 	"errors"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,12 +34,12 @@ var (
 
 	// Redis客户端
 	redisClient *redis.Client
-	redisCtx    = context.Background()
 )
 
 // 常量定义
 const (
-	MetricsRedisKey = "ip_service:metrics" // 存储metrics的Redis键
+	MetricsRedisKey  = "ip_service:metrics" // 存储metrics的Redis键
+	maxIPQueryCount  = 10000                // IP查询统计map最大容量
 )
 
 // InitRedisClient 初始化Redis客户端用于metrics永久存储
@@ -54,7 +55,7 @@ func LoadMetricsFromRedis() error {
 		return nil
 	}
 
-	data, err := redisClient.Get(redisCtx, MetricsRedisKey).Result()
+	data, err := redisClient.Get(context.Background(), MetricsRedisKey).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			// 键不存在，不是错误
@@ -125,7 +126,7 @@ func SaveMetricsToRedis() error {
 		return err
 	}
 
-	return redisClient.Set(redisCtx, MetricsRedisKey, data, 0).Err() // 0表示永不过期
+	return redisClient.Set(context.Background(), MetricsRedisKey, data, 0).Err() // 0表示永不过期
 }
 
 // RecordRequest 记录请求
@@ -171,6 +172,34 @@ func RecordIPQuery(ip string) {
 	ipQueryCountLock.Lock()
 	defer ipQueryCountLock.Unlock()
 	ipQueryCount[ip]++
+
+	// 如果map过大，清理查询次数最少的IP
+	if len(ipQueryCount) > maxIPQueryCount {
+		cleanupIPQueryCount()
+	}
+}
+
+// cleanupIPQueryCount 保留查询次数最多的前一半IP
+func cleanupIPQueryCount() {
+	type ipCount struct {
+		ip    string
+		count uint64
+	}
+	entries := make([]ipCount, 0, len(ipQueryCount))
+	for ip, count := range ipQueryCount {
+		entries = append(entries, ipCount{ip, count})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].count > entries[j].count
+	})
+	keep := maxIPQueryCount / 2
+	if keep > len(entries) {
+		keep = len(entries)
+	}
+	ipQueryCount = make(map[string]uint64, keep)
+	for i := 0; i < keep; i++ {
+		ipQueryCount[entries[i].ip] = entries[i].count
+	}
 }
 
 // RecordCacheHit 记录缓存命中
@@ -194,11 +223,17 @@ func GetMetrics() map[string]interface{} {
 
 	// 响应时间统计
 	total := atomic.LoadUint64(&totalResponseTime)
-	count := atomic.LoadUint64(&successRequests)
+	count := atomic.LoadUint64(&totalRequests)
 	if count > 0 {
 		metrics["avg_response_time_ms"] = total / count
 	}
-	metrics["min_response_time_ms"] = atomic.LoadUint64(&minResponseTime)
+
+	// 最小响应时间：无请求时返回0
+	minRT := atomic.LoadUint64(&minResponseTime)
+	if minRT == ^uint64(0) {
+		minRT = 0
+	}
+	metrics["min_response_time_ms"] = minRT
 	metrics["max_response_time_ms"] = atomic.LoadUint64(&maxResponseTime)
 
 	// 缓存统计
@@ -234,18 +269,24 @@ func GetMetricsForStorage() map[string]interface{} {
 }
 
 // ScheduleMetricsPersistence 定期将metrics数据保存到Redis
-func ScheduleMetricsPersistence(interval time.Duration) {
+func ScheduleMetricsPersistence(ctx context.Context, interval time.Duration) {
 	if redisClient == nil {
 		return
 	}
 
 	ticker := time.NewTicker(interval)
 	go func() {
-		for range ticker.C {
-			err := SaveMetricsToRedis()
-			if err != nil {
-				// 记录错误但不中断服务
-				utils.Log.Error(err)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				err := SaveMetricsToRedis()
+				if err != nil {
+					// 记录错误但不中断服务
+					utils.Log.Error(err)
+				}
 			}
 		}
 	}()

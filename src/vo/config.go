@@ -8,6 +8,11 @@ type Config struct {
 	V4File       string `env:"v4File" envDefault:"cz88_public_v4.czdb"` // 数据库文件 v4
 	V6File       string `env:"v6File" envDefault:"cz88_public_v6.czdb"` // 数据库文件 v6
 
+	// 服务配置
+	Host    string `env:"HOST" envDefault:"0.0.0.0"`       // 监听地址
+	Port    string `env:"PORT" envDefault:"80"`            // 监听端口
+	GinMode string `env:"GIN_MODE" envDefault:"debug"`     // Gin模式(debug/release/test)
+
 	// Redis配置
 	RedisAddr      string `env:"REDIS_ADDR" envDefault:"localhost:6379"` // Redis地址
 	RedisPassword  string `env:"REDIS_PASSWORD" envDefault:""`           // Redis密码
@@ -16,6 +21,7 @@ type Config struct {
 	RedisEnabled   bool   `env:"REDIS_ENABLED" envDefault:"false"`       // 是否启用Redis缓存
 
 	// Metrics持久化配置
-	MetricsRedisEnabled bool  `env:"METRICS_REDIS_ENABLED" envDefault:"false"` // 是否启用Metrics Redis存储
-	MetricsSaveInterval int64 `env:"METRICS_SAVE_INTERVAL" envDefault:"300"`   // Metrics保存间隔(秒)，默认5分钟
+	MetricsRedisEnabled bool   `env:"METRICS_REDIS_ENABLED" envDefault:"false"` // 是否启用Metrics Redis存储
+	MetricsSaveInterval int64  `env:"METRICS_SAVE_INTERVAL" envDefault:"300"`   // Metrics保存间隔(秒)，默认5分钟
+	MetricsAPIKey       string `env:"METRICS_API_KEY" envDefault:""`            // Metrics接口鉴权密钥，为空则不鉴权
 }

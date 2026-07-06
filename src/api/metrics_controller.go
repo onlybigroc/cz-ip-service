@@ -9,7 +9,33 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func InitApiMetrics(group *gin.RouterGroup) {
+// MetricsAuthMiddleware 监控接口鉴权中间件
+func MetricsAuthMiddleware(apiKey string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if apiKey == "" {
+			c.Next()
+			return
+		}
+		key := c.GetHeader("X-API-Key")
+		if key == "" {
+			key = c.Query("key")
+		}
+		if key != apiKey {
+			c.JSON(http.StatusUnauthorized, vo.Result[any]{
+				Code:    401,
+				Message: "unauthorized",
+			})
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+func InitApiMetrics(group *gin.RouterGroup, metricsAPIKey string) {
+	if metricsAPIKey != "" {
+		group.Use(MetricsAuthMiddleware(metricsAPIKey))
+	}
 	group.GET("", GetMetrics)
 	group.GET("/save", SaveMetrics)
 }

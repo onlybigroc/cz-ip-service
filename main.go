@@ -17,53 +17,42 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-var Router *gin.Engine
-var SearchService *service.SearchService
-
 func main() {
 	utils.InitLogger()
-	gin.SetMode(gin.DebugMode)
+	searchService := service.NewSearchService()
+
+	gin.SetMode(searchService.Config.GinMode)
 	r := gin.Default()
-	if Router == nil {
-		Router = r
-	}
-	if SearchService == nil {
-		SearchService = service.NewSearchService()
-	}
 
 	// 初始化Metrics Redis存储
-	if SearchService.Config.RedisEnabled && SearchService.Config.MetricsRedisEnabled {
-		err := metrics.InitRedisClient(SearchService.RedisCache.Client)
+	metricsCtx, metricsCancel := context.WithCancel(context.Background())
+	defer metricsCancel()
+	if searchService.Config.RedisEnabled && searchService.Config.MetricsRedisEnabled {
+		err := metrics.InitRedisClient(searchService.RedisCache.Client)
 		if err != nil {
 			utils.Log.Warnf("Failed to initialize metrics Redis storage: %v", err)
 		} else {
 			utils.Log.Info("Metrics Redis storage initialized")
 			// 启动定期保存
-			interval := time.Duration(SearchService.Config.MetricsSaveInterval) * time.Second
-			metrics.ScheduleMetricsPersistence(interval)
+			interval := time.Duration(searchService.Config.MetricsSaveInterval) * time.Second
+			metrics.ScheduleMetricsPersistence(metricsCtx, interval)
 			utils.Log.Infof("Metrics will be saved every %v", interval)
 		}
 	}
 
-	host := "0.0.0.0"
-	port := "80"
-	if os.Getenv("HOST") != "" {
-		host = os.Getenv("HOST")
-	}
-	if os.Getenv("PORT") != "" {
-		port = os.Getenv("PORT")
-	}
+	host := searchService.Config.Host
+	port := searchService.Config.Port
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("%s:%s", host, port),
 		Handler: r,
 	}
-	Router.LoadHTMLGlob("templates/*")
-	Router.Static("/static", "./static")
+	r.LoadHTMLGlob("templates/*")
+	r.Static("/static", "./static")
 	// 注册api
-	api.InitApiHome(Router.Group("/"), SearchService)
-	api.InitApiJson(Router.Group("/json"), SearchService)
-	api.InitApiMsgPack(Router.Group("/msgpack"), SearchService)
-	api.InitApiMetrics(Router.Group("/metrics"))
+	api.InitApiHome(r.Group("/"), searchService)
+	api.InitApiJson(r.Group("/json"), searchService)
+	api.InitApiMsgPack(r.Group("/msgpack"), searchService)
+	api.InitApiMetrics(r.Group("/metrics"), searchService.Config.MetricsAPIKey)
 
 	// 启动服务
 	go func() {
@@ -74,7 +63,7 @@ func main() {
 
 	// Wait for interrupt signal to gracefully shutdown the server with
 	// a timeout of 5 seconds.
-	quit := make(chan os.Signal)
+	quit := make(chan os.Signal, 1)
 	// kill (no param) default send syscall.SIGTERM
 	// kill -2 is syscall.SIGINT
 	// kill -9 is syscall.SIGKILL but can't be catch, so don't need add it
@@ -82,11 +71,12 @@ func main() {
 	<-quit
 	utils.Log.Info("Shutting down server...")
 
+	// 停止metrics定时任务
+	metricsCancel()
+
 	// 关闭服务连接
 	utils.Log.Info("Closing service connections...")
-	if SearchService != nil {
-		SearchService.Close()
-	}
+	searchService.Close()
 
 	// 关闭Metrics Redis连接
 	metrics.CloseRedisClient()
