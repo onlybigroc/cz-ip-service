@@ -1,21 +1,22 @@
-FROM alpine:latest
+FROM golang:1.24-alpine AS builder
 
-# 安装必要的运行时依赖
+WORKDIR /build
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -o main main.go
+
+FROM alpine:3.20
+
 RUN apk add --no-cache libc6-compat
 
-# 设置工作目录
 WORKDIR /app
+COPY --from=builder /build/main /app/main
+COPY --from=builder /build/static /app/static
+COPY --from=builder /build/templates /app/templates
 
-# 复制main文件
-COPY main /app/main
-COPY ./static /app/static
-COPY ./templates /app/templates
-
-# 赋予执行权限
 RUN chmod +x /app/main
 
-# 设置入口点
 ENTRYPOINT ["./main"]
 
-# 暴露端口
 EXPOSE 80
