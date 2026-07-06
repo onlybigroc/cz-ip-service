@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,16 +24,39 @@ func main() {
 	searchService := service.NewSearchService()
 
 	gin.SetMode(searchService.Config.GinMode)
+	metrics.SetExposeTopIPs(searchService.Config.MetricsExposeTopIPs)
 	r := gin.Default()
-	if err := r.SetTrustedProxies(nil); err != nil {
+	trustedProxies := parseTrustedProxies(searchService.Config.TrustedProxies)
+	if err := r.SetTrustedProxies(trustedProxies); err != nil {
 		utils.Log.Fatalf("failed to configure trusted proxies: %v", err)
+	}
+	if len(trustedProxies) > 0 {
+		utils.Log.Infof("trusted proxies configured: %v", trustedProxies)
 	}
 
 	// 初始化Metrics Redis存储
 	metricsCtx, metricsCancel := context.WithCancel(context.Background())
 	defer metricsCancel()
-	if searchService.Config.RedisEnabled && searchService.Config.MetricsRedisEnabled {
-		err := metrics.InitRedisClient(searchService.RedisCache.Client)
+	var closeMetricsRedisClient func()
+	if searchService.Config.MetricsRedisEnabled {
+		var err error
+		if searchService.RedisCache != nil && searchService.RedisCache.Client != nil {
+			err = metrics.InitRedisClient(searchService.RedisCache.Client)
+		} else {
+			metricsRedisClient, clientErr := service.NewRedisClient(searchService.Config)
+			if clientErr != nil {
+				err = clientErr
+			} else {
+				err = metrics.InitRedisClient(metricsRedisClient)
+				if err != nil {
+					_ = metricsRedisClient.Close()
+				} else {
+					closeMetricsRedisClient = func() {
+						_ = metricsRedisClient.Close()
+					}
+				}
+			}
+		}
 		if err != nil {
 			utils.Log.Warnf("Failed to initialize metrics Redis storage: %v", err)
 		} else {
@@ -95,6 +119,9 @@ func main() {
 	if err := metrics.CloseRedisClient(); err != nil {
 		utils.Log.Warnf("Failed to save metrics before shutdown: %v", err)
 	}
+	if closeMetricsRedisClient != nil {
+		closeMetricsRedisClient()
+	}
 	searchService.Close()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -103,4 +130,23 @@ func main() {
 		utils.Log.Errorf("Server forced to shutdown:%v", err)
 	}
 	utils.Log.Info("Server exiting!")
+}
+
+func parseTrustedProxies(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	proxies := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			proxies = append(proxies, part)
+		}
+	}
+	if len(proxies) == 0 {
+		return nil
+	}
+	return proxies
 }

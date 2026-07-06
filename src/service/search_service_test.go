@@ -3,6 +3,7 @@ package service
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"cz-ip-service/src/vo"
@@ -69,6 +70,22 @@ func TestFindLatestLocalDBDirSkipsIncompleteDirs(t *testing.T) {
 	}
 }
 
+func TestFindLatestLocalDBDirSkipsTempDirs(t *testing.T) {
+	ss := newTestSearchService(t)
+	createTestDBFile(t, ss, ".20260103.tmp", ss.Config.V4File)
+	createTestDBFile(t, ss, ".20260103.tmp", ss.Config.V6File)
+	createTestDBFile(t, ss, "20260102", ss.Config.V4File)
+	createTestDBFile(t, ss, "20260102", ss.Config.V6File)
+
+	latest, err := ss.findLatestLocalDBDir()
+	if err != nil {
+		t.Fatalf("findLatestLocalDBDir failed: %v", err)
+	}
+	if latest != "20260102" {
+		t.Fatalf("latest complete dir = %q, want %q", latest, "20260102")
+	}
+}
+
 func TestDeleteHistoryFileDeletesOnlyOldDirs(t *testing.T) {
 	ss := newTestSearchService(t)
 	if err := os.MkdirAll(filepath.Join(ss.Config.DbPath, "keep"), 0755); err != nil {
@@ -93,5 +110,28 @@ func TestDeleteHistoryFileDeletesOnlyOldDirs(t *testing.T) {
 	}
 	if _, err := os.Stat(rootFile); err != nil {
 		t.Fatalf("root file should remain: %v", err)
+	}
+}
+
+func TestDBDirNameForVersionSanitizesUnsafeChars(t *testing.T) {
+	got := dbDirNameForVersion(" 2026/07/06 12:00 ")
+	if got != "2026_07_06_12_00" {
+		t.Fatalf("dbDirNameForVersion returned %q", got)
+	}
+}
+
+func TestBuildCZLatestVersionURLRequiresFileKey(t *testing.T) {
+	if _, err := buildCZLatestVersionURL(""); err == nil {
+		t.Fatal("buildCZLatestVersionURL should reject empty fileKey")
+	}
+}
+
+func TestBuildCZLatestVersionURLEncodesFileKey(t *testing.T) {
+	got, err := buildCZLatestVersionURL("abc+123")
+	if err != nil {
+		t.Fatalf("buildCZLatestVersionURL failed: %v", err)
+	}
+	if !strings.Contains(got, "key=abc%2B123") {
+		t.Fatalf("latest version url = %q, want encoded key", got)
 	}
 }

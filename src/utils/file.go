@@ -45,13 +45,6 @@ func CreateDir(dirPath string) error {
 
 // DownloadFile 实现文件下载逻辑
 func DownloadFile(url, filePath string) error {
-	// 创建目标文件
-	out, err := os.Create(filePath)
-	if err != nil {
-		return fmt.Errorf("create file failed: %v", err)
-	}
-	defer out.Close()
-
 	// 发起 HTTP 请求
 	resp, err := HttpClient.Get(url)
 	if err != nil {
@@ -64,11 +57,31 @@ func DownloadFile(url, filePath string) error {
 		return fmt.Errorf("bad status: %s", resp.Status)
 	}
 
+	tempPath := filePath + ".tmp"
+	out, err := os.Create(tempPath)
+	if err != nil {
+		return fmt.Errorf("create file failed: %v", err)
+	}
+	removeTemp := true
+	defer func() {
+		if removeTemp {
+			_ = os.Remove(tempPath)
+		}
+	}()
+
 	// 流式写入文件
 	_, err = io.Copy(out, resp.Body)
 	if err != nil {
+		_ = out.Close()
 		return fmt.Errorf("write file failed: %v", err)
 	}
+	if err = out.Close(); err != nil {
+		return fmt.Errorf("close file failed: %v", err)
+	}
+	if err = os.Rename(tempPath, filePath); err != nil {
+		return fmt.Errorf("rename downloaded file failed: %v", err)
+	}
+	removeTemp = false
 
 	// 返回文件名称
 	return nil

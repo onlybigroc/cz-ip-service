@@ -28,7 +28,10 @@ type SearchService struct {
 	IPV6Search    *czdb.DbSearcher
 	RedisCache    *RedisCacheService
 	mu            sync.RWMutex
+	updateMu      sync.Mutex
 }
+
+const fallbackDBDirTimeLayout = "20060102150405"
 
 func NewSearchService() *SearchService {
 	service := &SearchService{
@@ -36,6 +39,9 @@ func NewSearchService() *SearchService {
 	}
 	err := env.Parse(service.Config)
 	if err != nil {
+		panic(err)
+	}
+	if err = service.Config.Validate(); err != nil {
 		panic(err)
 	}
 
@@ -49,20 +55,30 @@ func NewSearchService() *SearchService {
 		}
 	}
 
-	log, err := service.UpdateDBFile()
-	if err != nil && !service.hasDBSearchers() {
-		panic(err)
-	} else if err != nil {
-		utils.Log.Warnf("czdb remote update skipped, using local db, error: %v", err)
+	if strings.TrimSpace(service.Config.FileKey) == "" {
+		if !service.hasDBSearchers() {
+			panic("fileKey is required when no local database is available")
+		}
+		utils.Log.Warn("fileKey is empty, skip czdb remote update check and use local db")
 	} else {
-		utils.Log.Infof("czdb init complete, log: %v", log)
+		log, err := service.UpdateDBFile()
+		if err != nil && !service.hasDBSearchers() {
+			panic(err)
+		} else if err != nil {
+			utils.Log.Warnf("czdb remote update skipped, using local db, error: %v", err)
+		} else {
+			utils.Log.Infof("czdb init complete, log: %v", log)
+		}
 	}
 	if !service.hasDBSearchers() {
 		panic("czdb init failed: no database loaded")
 	}
 
 	// 初始化Redis缓存
-	service.RedisCache = NewRedisCacheService(service.Config)
+	service.RedisCache, err = NewRedisCacheService(service.Config)
+	if err != nil {
+		panic(fmt.Errorf("redis cache init failed: %w", err))
+	}
 	if service.Config.RedisEnabled {
 		utils.Log.Infof("Redis cache initialized, address: %v", service.Config.RedisAddr)
 	}
@@ -82,48 +98,59 @@ func (s *SearchService) CheckIpVersion(ip string) constant.DbType {
 	return constant.IPV6
 }
 
-func (s *SearchService) _DownloadDBFile() (datePath string, err error) {
-	datePath = time.Now().Format("20060102")
-	czdbFile := filepath.Join(s.Config.DbPath, datePath, "czdb.zip")
-	dbPath := filepath.Join(s.Config.DbPath, datePath)
-	// 检查文件夹是否存在
-	exist, err := utils.IsDirExist(filepath.Join(s.Config.DbPath, datePath))
+func (s *SearchService) _DownloadDBFile(version string) (dirName string, err error) {
+	dirName = dbDirNameForVersion(version)
+	dbPath := filepath.Join(s.Config.DbPath, dirName)
+	complete, err := s.isDBDirCompleteAt(dbPath)
 	if err != nil {
-		return
+		return "", err
 	}
-	// 如果文件夹不存在，则创建文件夹
-	if !exist {
-		err = utils.CreateDir(dbPath)
+	if complete {
+		return dirName, nil
+	}
+
+	tempDir := filepath.Join(s.Config.DbPath, "."+dirName+".tmp")
+	if err = os.RemoveAll(tempDir); err != nil {
+		return "", err
+	}
+	if err = utils.CreateDir(tempDir); err != nil {
+		return "", err
+	}
+	defer func() {
 		if err != nil {
-			return
+			_ = os.RemoveAll(tempDir)
 		}
-	} else {
-		// 目录已存在，检查数据库文件是否完整
-		complete, checkErr := s.isDBDirComplete(datePath)
-		if checkErr != nil {
-			err = checkErr
-			return
-		}
-		if complete {
-			return
-		}
-		// 文件不完整，继续重新下载
+	}()
+
+	czdbFile := filepath.Join(tempDir, "czdb.zip")
+	if err = utils.DownloadFile(fmt.Sprintf("%s%s", constant.DBFileURL, s.Config.FileKey), czdbFile); err != nil {
+		return "", err
 	}
-	// 下载文件
-	err = utils.DownloadFile(fmt.Sprintf("%s%s", constant.DBFileURL, s.Config.FileKey), czdbFile)
+	if err = utils.DecompressZip(czdbFile, tempDir); err != nil {
+		return "", err
+	}
+
+	complete, err = s.isDBDirCompleteAt(tempDir)
 	if err != nil {
-		return
+		return "", err
 	}
-	// 解压文件
-	err = utils.DecompressZip(czdbFile, dbPath)
-	if err != nil {
-		return
+	if !complete {
+		return "", fmt.Errorf("downloaded czdb directory is incomplete, both %s and %s are required", s.Config.V4File, s.Config.V6File)
 	}
-	return
+	if err = os.RemoveAll(dbPath); err != nil {
+		return "", err
+	}
+	if err = os.Rename(tempDir, dbPath); err != nil {
+		return "", err
+	}
+	return dirName, nil
 }
 
 func (s *SearchService) isDBDirComplete(dateDir string) (bool, error) {
-	dbPath := filepath.Join(s.Config.DbPath, dateDir)
+	return s.isDBDirCompleteAt(filepath.Join(s.Config.DbPath, dateDir))
+}
+
+func (s *SearchService) isDBDirCompleteAt(dbPath string) (bool, error) {
 	v4Exist, err := utils.IsFileExist(filepath.Join(dbPath, s.Config.V4File))
 	if err != nil {
 		return false, err
@@ -152,6 +179,9 @@ func (s *SearchService) findLatestLocalDBDir() (string, error) {
 		if !entry.IsDir() {
 			continue
 		}
+		if strings.HasPrefix(entry.Name(), ".") || strings.HasSuffix(entry.Name(), ".tmp") {
+			continue
+		}
 		complete, err := s.isDBDirComplete(entry.Name())
 		if err != nil {
 			return "", err
@@ -161,6 +191,27 @@ func (s *SearchService) findLatestLocalDBDir() (string, error) {
 		}
 	}
 	return "", nil
+}
+
+func dbDirNameForVersion(version string) string {
+	version = strings.TrimSpace(version)
+	if version == "" {
+		return time.Now().Format(fallbackDBDirTimeLayout)
+	}
+
+	var builder strings.Builder
+	for _, r := range version {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			builder.WriteRune(r)
+			continue
+		}
+		builder.WriteByte('_')
+	}
+	dirName := strings.Trim(builder.String(), "._-")
+	if dirName == "" {
+		return time.Now().Format(fallbackDBDirTimeLayout)
+	}
+	return dirName
 }
 
 func (s *SearchService) _DeleteHistoryFile(dateDir string) error {
@@ -242,6 +293,21 @@ func (s *SearchService) swapDBSearchers(v4Searcher, v6Searcher *czdb.DbSearcher,
 	return oldV4Searcher, oldV6Searcher
 }
 
+func (s *SearchService) currentVersion() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.LatestVersion
+}
+
+func (s *SearchService) setLatestVersion(version string) {
+	if strings.TrimSpace(version) == "" {
+		return
+	}
+	s.mu.Lock()
+	s.LatestVersion = version
+	s.mu.Unlock()
+}
+
 func closeDBSearchers(searchers ...*czdb.DbSearcher) {
 	for _, searcher := range searchers {
 		if searcher != nil {
@@ -319,6 +385,9 @@ func (s *SearchService) Search(ctx context.Context, ip string) (*vo.IPInfo, erro
 }
 
 func (s *SearchService) UpdateDBFile() (string, error) {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+
 	// 检查是否需要更新数据库
 	cv, err := s.CheckUpdate()
 	if err != nil {
@@ -327,10 +396,13 @@ func (s *SearchService) UpdateDBFile() (string, error) {
 	if !cv.IsUpdate { // 不需要更新
 		return cv.Msg, nil
 	}
+	if strings.TrimSpace(cv.NewVersion) == "" {
+		return "最新版本号为空", fmt.Errorf("latest czdb version is empty")
+	}
 
 	startTime := time.Now()
 	// 下载最新的数据库
-	datePath, err := s._DownloadDBFile()
+	datePath, err := s._DownloadDBFile(cv.NewVersion)
 	if err != nil {
 		return fmt.Sprintf("下载数据库文件错误：%v", err.Error()), err
 	}
@@ -347,18 +419,19 @@ func (s *SearchService) UpdateDBFile() (string, error) {
 	// 计算耗时
 	costTime := time.Since(startTime)
 	// 更新版本号
-	s.LatestVersion = cv.NewVersion
+	s.setLatestVersion(cv.NewVersion)
 	// 输出耗时
 	return fmt.Sprintf("更新数据库成功，耗时：%v", costTime), nil
 }
 
 // CheckUpdate 检查更新 string 不为空
 func (s *SearchService) CheckUpdate() (*vo.CheckVersion, error) { //
+	currentVersion := s.currentVersion()
 	// 获取最新版本号
 	cv := &vo.CheckVersion{
 		IsUpdate:   false,
 		Msg:        "",
-		OldVersion: s.LatestVersion,
+		OldVersion: currentVersion,
 		NewVersion: "",
 	}
 	latestVersion, err := s.GetCZLatestVersion()
@@ -366,26 +439,22 @@ func (s *SearchService) CheckUpdate() (*vo.CheckVersion, error) { //
 		return cv, err
 	}
 	// 比较版本号
-	if latestVersion != s.LatestVersion {
+	if latestVersion != currentVersion {
 		// 版本号不同，返回更新信息
 		cv.IsUpdate = true
 		cv.NewVersion = latestVersion
-		cv.Msg = fmt.Sprintf("最新版本号：%v，当前版本号：%v，需要更新", latestVersion, s.LatestVersion)
+		cv.Msg = fmt.Sprintf("最新版本号：%v，当前版本号：%v，需要更新", latestVersion, currentVersion)
 		return cv, nil
 	}
-	cv.Msg = fmt.Sprintf("最新版本号：%v，当前版本号：%v，不需要更新", latestVersion, s.LatestVersion)
+	cv.Msg = fmt.Sprintf("最新版本号：%v，当前版本号：%v，不需要更新", latestVersion, currentVersion)
 	return cv, nil
 }
 func (s *SearchService) GetCZLatestVersion() (string, error) {
-	// https://cz88.net/api/communityIpVersions/getLatestVersion
-	latestVersionURL, err := url.Parse("https://cz88.net/api/communityIpVersions/getLatestVersion")
+	latestVersionURL, err := buildCZLatestVersionURL(s.Config.FileKey)
 	if err != nil {
 		return "", err
 	}
-	query := latestVersionURL.Query()
-	query.Set("key", s.Config.FileKey)
-	latestVersionURL.RawQuery = query.Encode()
-	body, err := utils.GetForBody(latestVersionURL.String())
+	body, err := utils.GetForBody(latestVersionURL)
 	if err != nil {
 		return "", err
 	}
@@ -398,6 +467,21 @@ func (s *SearchService) GetCZLatestVersion() (string, error) {
 		return "", err
 	}
 	return version.Data, nil
+}
+
+func buildCZLatestVersionURL(fileKey string) (string, error) {
+	if strings.TrimSpace(fileKey) == "" {
+		return "", fmt.Errorf("fileKey is required")
+	}
+	// https://cz88.net/api/communityIpVersions/getLatestVersion
+	latestVersionURL, err := url.Parse("https://cz88.net/api/communityIpVersions/getLatestVersion")
+	if err != nil {
+		return "", err
+	}
+	query := latestVersionURL.Query()
+	query.Set("key", fileKey)
+	latestVersionURL.RawQuery = query.Encode()
+	return latestVersionURL.String(), nil
 }
 
 // Close 关闭所有连接

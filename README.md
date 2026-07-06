@@ -74,6 +74,8 @@
 
 ## 安装教程
 
+本项目按 `go.mod` 使用 Go 1.25，当前 toolchain 为 `go1.25.11`。
+
 1. 下载依赖
 
     ``` shell
@@ -110,7 +112,16 @@
    ```
 
    常用可选配置：`HOST`、`GIN_MODE`、`v4File`、`v6File`、`REDIS_ENABLED`、`REDIS_ADDR`、
-   `METRICS_REDIS_ENABLED`、`METRICS_API_KEY`、`DB_UPDATE_ENABLED`、`DB_UPDATE_INTERVAL`。
+   `TRUSTED_PROXIES`、`METRICS_REDIS_ENABLED`、`METRICS_API_KEY`、`METRICS_EXPOSE_TOP_IPS`、
+   `DB_UPDATE_ENABLED`、`DB_UPDATE_INTERVAL`。
+
+   启动时 `secretKey` 必填，用于加载数据库；首次没有本地数据库时还必须提供 `fileKey` 下载数据库。
+   如果本地已有可用数据库但未配置 `fileKey`，服务会跳过远端更新检查并离线启动。
+   `TRUSTED_PROXIES` 用逗号分隔，例如 `10.0.0.0/8,192.168.0.0/16`；为空时不会信任代理头。
+
+   Metrics Redis 持久化可单独通过 `METRICS_REDIS_ENABLED=true` 开启，不要求同时开启查询缓存
+   `REDIS_ENABLED`。`/metrics` 默认只返回已统计 IP 数量，不暴露查询过的 IP 明细；如确需展示明细，
+   设置 `METRICS_EXPOSE_TOP_IPS=true`，公网部署建议同时配置 `METRICS_API_KEY`。
 
 4. 访问
 

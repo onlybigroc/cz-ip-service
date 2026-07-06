@@ -4,6 +4,7 @@ import (
 	"cz-ip-service/src/metrics"
 	"cz-ip-service/src/utils"
 	"cz-ip-service/src/vo"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -49,6 +50,11 @@ func GetMetrics(ctx *gin.Context) {
 // SaveMetrics 手动保存metrics数据到Redis
 func SaveMetrics(ctx *gin.Context) {
 	res := vo.Result[string]{}
+
+	if !metrics.HasRedisStorage() {
+		ctx.JSON(http.StatusServiceUnavailable, res.ErrorCode(http.StatusServiceUnavailable, errors.New("metrics redis storage is not enabled")))
+		return
+	}
 
 	err := metrics.SaveMetricsToRedis()
 	if err != nil {

@@ -70,6 +70,8 @@ Project Features:
 
 ## Installation Guide
 
+This project follows `go.mod`: Go 1.25 with toolchain `go1.25.11`.
+
 1. Download dependencies
 
     ```shell
@@ -107,7 +109,18 @@ Project Features:
    ```
 
    Common optional settings: `HOST`, `GIN_MODE`, `v4File`, `v6File`, `REDIS_ENABLED`, `REDIS_ADDR`,
-   `METRICS_REDIS_ENABLED`, `METRICS_API_KEY`, `DB_UPDATE_ENABLED`, and `DB_UPDATE_INTERVAL`.
+   `TRUSTED_PROXIES`, `METRICS_REDIS_ENABLED`, `METRICS_API_KEY`, `METRICS_EXPOSE_TOP_IPS`,
+   `DB_UPDATE_ENABLED`, and `DB_UPDATE_INTERVAL`.
+
+   `secretKey` is required to load the database. `fileKey` is also required when no local database is
+   available and the service needs to download one. If a local database is already available and `fileKey`
+   is empty, the service skips the remote update check and starts offline. `TRUSTED_PROXIES` accepts a
+   comma-separated list such as `10.0.0.0/8,192.168.0.0/16`; when empty, proxy headers are not trusted.
+
+   Metrics Redis persistence can be enabled with `METRICS_REDIS_ENABLED=true` without enabling query cache
+   `REDIS_ENABLED`. `/metrics` hides queried IP details by default and only exposes the tracked IP count.
+   Set `METRICS_EXPOSE_TOP_IPS=true` only when those details are needed; for public deployments, configure
+   `METRICS_API_KEY` as well.
 
 4. Access
 

@@ -28,6 +28,9 @@ var (
 	cacheHits   uint64
 	cacheMisses uint64
 
+	// Metrics API display options
+	exposeTopIPs uint32
+
 	// IP查询统计
 	ipQueryCount     = make(map[string]uint64)
 	ipQueryCountLock sync.RWMutex
@@ -45,6 +48,9 @@ const (
 
 // InitRedisClient 初始化Redis客户端用于metrics永久存储
 func InitRedisClient(_redisClient *redis.Client) error {
+	if _redisClient == nil {
+		return errors.New("metrics redis client is nil")
+	}
 	redisClientLock.Lock()
 	redisClient = _redisClient
 	redisClientLock.Unlock()
@@ -56,6 +62,22 @@ func getRedisClient() *redis.Client {
 	redisClientLock.RLock()
 	defer redisClientLock.RUnlock()
 	return redisClient
+}
+
+func HasRedisStorage() bool {
+	return getRedisClient() != nil
+}
+
+func SetExposeTopIPs(expose bool) {
+	if expose {
+		atomic.StoreUint32(&exposeTopIPs, 1)
+		return
+	}
+	atomic.StoreUint32(&exposeTopIPs, 0)
+}
+
+func shouldExposeTopIPs() bool {
+	return atomic.LoadUint32(&exposeTopIPs) == 1
 }
 
 // LoadMetricsFromRedis 从Redis加载metrics统计数据
@@ -259,14 +281,22 @@ func GetMetrics() map[string]interface{} {
 		metrics["cache_hit_ratio"] = 0.0
 	}
 
-	// IP查询统计
+	// IP查询统计。默认只暴露数量，避免公网指标接口泄露查询过的IP。
+	exposeTopIPDetails := shouldExposeTopIPs()
 	ipQueryCountLock.RLock()
-	topIPs := make(map[string]uint64)
-	for ip, count := range ipQueryCount {
-		topIPs[ip] = count
+	trackedIPCount := len(ipQueryCount)
+	var topIPs map[string]uint64
+	if exposeTopIPDetails {
+		topIPs = make(map[string]uint64, len(ipQueryCount))
+		for ip, count := range ipQueryCount {
+			topIPs[ip] = count
+		}
 	}
 	ipQueryCountLock.RUnlock()
-	metrics["top_queried_ips"] = topIPs
+	metrics["tracked_ip_count"] = trackedIPCount
+	if exposeTopIPDetails {
+		metrics["top_queried_ips"] = topIPs
+	}
 
 	return metrics
 }
@@ -276,7 +306,18 @@ func GetMetricsForStorage() map[string]interface{} {
 	metrics := GetMetrics()
 	// 添加一些额外需要存储的原始数据
 	metrics["totalResponseTime"] = atomic.LoadUint64(&totalResponseTime)
+	metrics["top_queried_ips"] = snapshotIPQueryCount()
 	return metrics
+}
+
+func snapshotIPQueryCount() map[string]uint64 {
+	ipQueryCountLock.RLock()
+	defer ipQueryCountLock.RUnlock()
+	topIPs := make(map[string]uint64, len(ipQueryCount))
+	for ip, count := range ipQueryCount {
+		topIPs[ip] = count
+	}
+	return topIPs
 }
 
 // ScheduleMetricsPersistence 定期将metrics数据保存到Redis

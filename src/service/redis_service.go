@@ -19,7 +19,20 @@ type RedisCacheService struct {
 }
 
 // NewRedisCacheService 创建Redis缓存服务
-func NewRedisCacheService(config *vo.Config) *RedisCacheService {
+func NewRedisClient(config *vo.Config) (*redis.Client, error) {
+	client := redis.NewClient(&redis.Options{
+		Addr:     config.RedisAddr,
+		Password: config.RedisPassword,
+		DB:       config.RedisDB,
+	})
+	if _, err := client.Ping(context.Background()).Result(); err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	return client, nil
+}
+
+func NewRedisCacheService(config *vo.Config) (*RedisCacheService, error) {
 	service := &RedisCacheService{
 		config:     config,
 		enabled:    config.RedisEnabled,
@@ -27,21 +40,15 @@ func NewRedisCacheService(config *vo.Config) *RedisCacheService {
 	}
 
 	if !service.enabled {
-		return service
+		return service, nil
 	}
 
-	service.Client = redis.NewClient(&redis.Options{
-		Addr:     config.RedisAddr,
-		Password: config.RedisPassword,
-		DB:       config.RedisDB,
-	})
-
-	// 测试连接
-	_, err := service.Client.Ping(context.Background()).Result()
+	client, err := NewRedisClient(config)
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
-	return service
+	service.Client = client
+	return service, nil
 }
 
 // Get 获取缓存的IP信息

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"cz-ip-service/src/constant"
 	"cz-ip-service/src/metrics"
 	"cz-ip-service/src/service"
 	"cz-ip-service/src/utils"
@@ -9,21 +8,20 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
 )
 
-func NewMsgPackController(searchService *service.SearchService) *MsgPackController {
+func NewMsgPackController(searchService ipSearchService) *MsgPackController {
 	return &MsgPackController{
 		SearchService: searchService,
 	}
 }
 
 type MsgPackController struct {
-	SearchService *service.SearchService
+	SearchService ipSearchService
 }
 
 func InitApiMsgPack(group *gin.RouterGroup, searchService *service.SearchService) {
@@ -78,42 +76,14 @@ func (c *MsgPackController) BatchSearch(ctx *gin.Context) {
 		return
 	}
 
-	valid, errMsg := utils.ValidateIPList(req.IPs, 100)
+	valid, errMsg := utils.ValidateIPList(req.IPs, maxBatchIPCount)
 	if !valid {
 		ctx.Data(http.StatusBadRequest, binding.MIMEMSGPACK2, res.ErrorMsgpackCode(http.StatusBadRequest, errors.New(errMsg)))
 		return
 	}
 
-	// 使用channel控制并发
-	semaphore := make(chan struct{}, constant.MaxConcurrent)
-	var wg sync.WaitGroup
-	data := make([]*vo.IPInfo, len(req.IPs))
-	errChan := make(chan error, len(req.IPs))
-	reqCtx := ctx.Request.Context()
-
-	for i, ip := range req.IPs {
-		wg.Add(1)
-		go func(index int, ipAddr string) {
-			defer wg.Done()
-			semaphore <- struct{}{}        // 获取信号量
-			defer func() { <-semaphore }() // 释放信号量
-
-			ipInfo, err := c.SearchService.Search(reqCtx, ipAddr)
-			if err != nil {
-				errChan <- err
-				return
-			}
-			data[index] = ipInfo
-			metrics.RecordIPQuery(ipAddr)
-		}(i, ip)
-	}
-
-	// 等待所有goroutine完成
-	wg.Wait()
-	close(errChan)
-
-	// 检查是否有错误发生
-	for err := range errChan {
+	data, err := runBatchSearch(ctx.Request.Context(), c.SearchService, req.IPs)
+	if err != nil {
 		ctx.Data(http.StatusInternalServerError, binding.MIMEMSGPACK2, res.ErrorMsgpack(err))
 		return
 	}
