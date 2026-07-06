@@ -59,7 +59,7 @@ Data Flow:
 1. Client sends an IP lookup request
 2. API layer receives the request and forwards it to the service layer
 3. Service layer calls the data access layer to query data from the IP database
-4. Query results are returned to the client through the API layer
+4. Query results are returned to the Client through the API layer
 
 Project Features:
 
