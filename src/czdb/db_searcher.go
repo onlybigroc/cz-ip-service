@@ -151,6 +151,9 @@ func (ds *DbSearcher) loadGeoSetting(raf *RandomAccessFile, key string) {
 	}
 
 	decryptor := NewDecryptor(key)
+	if decryptor == nil {
+		return
+	}
 	ds.geoMapData = decryptor.decrypt(ds.geoMapData)
 	return
 }
@@ -528,33 +531,12 @@ func (ds *DbSearcher) getIpBytes(ip string) ([]byte, error) {
  */
 func compareBytes(bytes1, bytes2 []byte, length int) int {
 	for i := 0; i < len(bytes1) && i < len(bytes2) && i < length; i++ {
-		b1 := int(bytes1[i])
-		b2 := int(bytes2[i])
-		if b1*b2 > 0 {
-			if b1 < b2 {
-				return -1
-			} else if b1 > b2 {
-				return 1
-			}
-		} else if b1*b2 < 0 {
-			// When the signs are different, the negative byte is considered larger
-			if b1 > 0 {
-				return -1
-			} else {
-				return 1
-			}
-		} else if b1*b2 == 0 && b1+b2 != 0 {
-			// When one byte is zero and the other is not, the zero byte is considered smaller
-			if b1 == 0 {
-				return -1
-			} else {
-				return 1
-			}
+		if bytes1[i] != bytes2[i] {
+			return int(bytes1[i]) - int(bytes2[i])
 		}
 	}
 	if len(bytes1) >= length && len(bytes2) >= length {
 		return 0
-	} else {
-		return len(bytes1) - len(bytes2)
 	}
+	return len(bytes1) - len(bytes2)
 }

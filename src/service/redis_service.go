@@ -16,7 +16,6 @@ type RedisCacheService struct {
 	config     *vo.Config
 	expiration time.Duration
 	enabled    bool
-	ctx        context.Context
 }
 
 // NewRedisCacheService 创建Redis缓存服务
@@ -25,7 +24,6 @@ func NewRedisCacheService(config *vo.Config) *RedisCacheService {
 		config:     config,
 		enabled:    config.RedisEnabled,
 		expiration: time.Duration(config.RedisCacheTime) * time.Second,
-		ctx:        context.Background(),
 	}
 
 	if !service.enabled {
@@ -39,7 +37,7 @@ func NewRedisCacheService(config *vo.Config) *RedisCacheService {
 	})
 
 	// 测试连接
-	_, err := service.Client.Ping(service.ctx).Result()
+	_, err := service.Client.Ping(context.Background()).Result()
 	if err != nil {
 		panic(err)
 	}
@@ -47,13 +45,13 @@ func NewRedisCacheService(config *vo.Config) *RedisCacheService {
 }
 
 // Get 获取缓存的IP信息
-func (r *RedisCacheService) Get(ip string) (*vo.IPInfo, bool) {
+func (r *RedisCacheService) Get(ctx context.Context, ip string) (*vo.IPInfo, bool) {
 	if !r.enabled || r.Client == nil {
 		return nil, false
 	}
 
 	key := "ip:" + ip
-	val, err := r.Client.Get(r.ctx, key).Result()
+	val, err := r.Client.Get(ctx, key).Result()
 	if err != nil {
 		metrics.RecordCacheMiss()
 		return nil, false
@@ -71,7 +69,7 @@ func (r *RedisCacheService) Get(ip string) (*vo.IPInfo, bool) {
 }
 
 // Set 设置IP信息缓存
-func (r *RedisCacheService) Set(ip string, info *vo.IPInfo) error {
+func (r *RedisCacheService) Set(ctx context.Context, ip string, info *vo.IPInfo) error {
 	if !r.enabled || r.Client == nil {
 		return nil
 	}
@@ -82,7 +80,7 @@ func (r *RedisCacheService) Set(ip string, info *vo.IPInfo) error {
 		return err
 	}
 
-	return r.Client.Set(r.ctx, key, data, r.expiration).Err()
+	return r.Client.Set(ctx, key, data, r.expiration).Err()
 }
 
 // Close 关闭Redis连接

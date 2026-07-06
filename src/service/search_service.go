@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/caarlos0/env/v11"
@@ -24,6 +25,7 @@ type SearchService struct {
 	IPV4Search    *czdb.DbSearcher
 	IPV6Search    *czdb.DbSearcher
 	RedisCache    *RedisCacheService
+	mu            sync.RWMutex
 }
 
 func NewSearchService() *SearchService {
@@ -81,7 +83,13 @@ func (s *SearchService) _DownloadDBFile() (datePath string, err error) {
 			return
 		}
 	} else {
-		return
+		// 目录已存在，检查数据库文件是否完整
+		v4Exist, _ := utils.IsFileExist(filepath.Join(dbPath, s.Config.V4File))
+		v6Exist, _ := utils.IsFileExist(filepath.Join(dbPath, s.Config.V6File))
+		if v4Exist || v6Exist {
+			return
+		}
+		// 文件不完整，继续重新下载
 	}
 	// 下载文件
 	err = utils.DownloadFile(fmt.Sprintf("%s%s", constant.DBFileURL, s.Config.FileKey), czdbFile)
@@ -126,6 +134,8 @@ func (s *SearchService) _DeleteHistoryFile(dateDir string) error {
 	return nil
 }
 func (s *SearchService) _LoadDBFile(newDir string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	// 检查文件是否存在
 	existV4, err := utils.IsFileExist(filepath.Join(s.Config.DbPath, newDir, s.Config.V4File))
 	if err != nil {
@@ -138,21 +148,21 @@ func (s *SearchService) _LoadDBFile(newDir string) error {
 	if existV4 {
 		s.IPV4Search, err = czdb.NewDbSearcher(filepath.Join(s.Config.DbPath, newDir, s.Config.V4File), constant.MEMORY, s.Config.SecretKey)
 		if err != nil {
-			panic(err)
+			return err
 		}
-
 	}
 	if existV6 {
 		s.IPV6Search, err = czdb.NewDbSearcher(filepath.Join(s.Config.DbPath, newDir, s.Config.V6File), constant.MEMORY, s.Config.SecretKey)
 		if err != nil {
-			panic(err)
+			return err
 		}
-
 	}
 	return nil
 }
 
 func (s *SearchService) _UnLoadDBFile() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.IPV6Search != nil {
 		s.IPV6Search.Close()
 		s.IPV6Search = nil
@@ -170,9 +180,11 @@ func (s *SearchService) Search(ctx *gin.Context, ip string) (*vo.IPInfo, error) 
 		ip = ctx.ClientIP()
 	}
 
+	reqCtx := ctx.Request.Context()
+
 	// 检查Redis缓存
 	if s.Config.RedisEnabled {
-		if cachedInfo, found := s.RedisCache.Get(ip); found {
+		if cachedInfo, found := s.RedisCache.Get(reqCtx, ip); found {
 			// 更新访问时间
 			cachedInfo.Time = time.Since(start).Microseconds()
 			return cachedInfo, nil
@@ -184,25 +196,31 @@ func (s *SearchService) Search(ctx *gin.Context, ip string) (*vo.IPInfo, error) 
 	if ipType == constant.Invalid {
 		return nil, nil
 	}
-	var err error
-	var ipInfoStr string
+
+	// 加读锁保护 searcher 访问，防止更新时并发 panic
+	s.mu.RLock()
+	var searcher *czdb.DbSearcher
 	if ipType == constant.IPV4 {
-		ipInfoStr, err = s.IPV4Search.Search(ip)
-		if err != nil {
-			return nil, err
-		}
-	} else if ipType == constant.IPV6 {
-		ipInfoStr, err = s.IPV6Search.Search(ip)
-		if err != nil {
-			return nil, err
-		}
+		searcher = s.IPV4Search
+	} else {
+		searcher = s.IPV6Search
 	}
+	if searcher == nil {
+		s.mu.RUnlock()
+		return nil, fmt.Errorf("ip search engine not initialized for this ip type")
+	}
+	ipInfoStr, err := searcher.Search(ip)
+	s.mu.RUnlock()
+	if err != nil {
+		return nil, err
+	}
+
 	ipInfoVO := vo.NewInfo(ipInfoStr, ip)
 	ipInfoVO.Time = time.Since(start).Microseconds()
 
 	// 写入Redis缓存
 	if s.Config.RedisEnabled {
-		_ = s.RedisCache.Set(ip, ipInfoVO)
+		_ = s.RedisCache.Set(reqCtx, ip, ipInfoVO)
 	}
 
 	return ipInfoVO, nil
