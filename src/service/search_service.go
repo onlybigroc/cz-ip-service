@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -291,10 +292,14 @@ func (s *SearchService) CheckUpdate() (*vo.CheckVersion, error) { //
 }
 func (s *SearchService) GetCZLatestVersion() (string, error) {
 	// https://cz88.net/api/communityIpVersions/getLatestVersion
-	bodyMap := map[string]interface{}{
-		"APPCODE": s.Config.DeveloperKey,
+	latestVersionURL, err := url.Parse("https://cz88.net/api/communityIpVersions/getLatestVersion")
+	if err != nil {
+		return "", err
 	}
-	body, err := utils.PostJsonForBody("https://cz88.net/api/communityIpVersions/getLatestVersion", bodyMap)
+	query := latestVersionURL.Query()
+	query.Set("key", s.Config.FileKey)
+	latestVersionURL.RawQuery = query.Encode()
+	body, err := utils.GetForBody(latestVersionURL.String())
 	if err != nil {
 		return "", err
 	}
