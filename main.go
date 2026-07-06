@@ -5,6 +5,7 @@ import (
 	"cz-ip-service/src/api"
 	"cz-ip-service/src/metrics"
 	"cz-ip-service/src/service"
+	"cz-ip-service/src/task"
 	"cz-ip-service/src/utils"
 	"errors"
 	"fmt"
@@ -40,6 +41,17 @@ func main() {
 		}
 	}
 
+	// 初始化数据库定时更新任务
+	dbUpdateCtx, dbUpdateCancel := context.WithCancel(context.Background())
+	defer dbUpdateCancel()
+	if searchService.Config.DbUpdateEnabled {
+		interval := time.Duration(searchService.Config.DbUpdateInterval) * time.Second
+		task.ScheduleDBUpdate(dbUpdateCtx, interval, searchService)
+		utils.Log.Infof("Database update check will run every %v", interval)
+	} else {
+		utils.Log.Info("Database auto-update is disabled")
+	}
+
 	host := searchService.Config.Host
 	port := searchService.Config.Port
 	srv := &http.Server{
@@ -71,8 +83,9 @@ func main() {
 	<-quit
 	utils.Log.Info("Shutting down server...")
 
-	// 停止metrics定时任务
+	// 停止定时任务
 	metricsCancel()
+	dbUpdateCancel()
 
 	// 关闭服务连接
 	utils.Log.Info("Closing service connections...")

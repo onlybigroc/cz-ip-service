@@ -23,4 +23,8 @@ type Config struct {
 	MetricsRedisEnabled bool   `env:"METRICS_REDIS_ENABLED" envDefault:"false"` // 是否启用Metrics Redis存储
 	MetricsSaveInterval int64  `env:"METRICS_SAVE_INTERVAL" envDefault:"300"`   // Metrics保存间隔(秒)，默认5分钟
 	MetricsAPIKey       string `env:"METRICS_API_KEY" envDefault:""`            // Metrics接口鉴权密钥，为空则不鉴权
+
+	// 数据库定时更新配置
+	DbUpdateEnabled  bool  `env:"DB_UPDATE_ENABLED" envDefault:"false"`  // 是否启用数据库定时更新
+	DbUpdateInterval int64 `env:"DB_UPDATE_INTERVAL" envDefault:"86400"` // 数据库更新检查间隔(秒)，默认24小时
 }
