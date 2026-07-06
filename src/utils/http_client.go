@@ -2,20 +2,16 @@ package utils
 
 import (
 	"bytes"
-	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"time"
 )
 
-var transport = &http.Transport{
-	TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // 跳过证书验证
-}
 var HttpClient = &http.Client{
-	Timeout:   15 * time.Second,
-	Transport: transport,
+	Timeout: 15 * time.Second,
 }
 
 // GetForBody get请求调用
@@ -30,6 +26,9 @@ func GetForBody(url string) ([]byte, error) {
 	defer resp.Body.Close()
 	if bodyText, err = io.ReadAll(resp.Body); err != nil {
 		return bodyText, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return bodyText, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
 	}
 	return bodyText, nil
 }
@@ -51,7 +50,10 @@ func PostJsonForBody(url string, data map[string]interface{}) ([]byte, error) {
 	if bodyText, err = io.ReadAll(resp.Body); err != nil {
 		return bodyText, err
 	}
-	return bodyText, err
+	if resp.StatusCode != http.StatusOK {
+		return bodyText, fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+	}
+	return bodyText, nil
 }
 
 // PostForBody Post请求调用(会将参数拼接在url上)

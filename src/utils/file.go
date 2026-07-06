@@ -53,7 +53,7 @@ func DownloadFile(url, filePath string) error {
 	defer out.Close()
 
 	// 发起 HTTP 请求
-	resp, err := http.Get(url)
+	resp, err := HttpClient.Get(url)
 	if err != nil {
 		return fmt.Errorf("HTTP request failed: %v", err)
 	}
