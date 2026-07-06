@@ -82,11 +82,32 @@ Project Features:
     go build main.go
     ```
 
-3. Start
+3. Configure and start
+
+   Runtime configuration is read from environment variables. Flags such as `-developerKey`, `-fileKey`, and
+   `-secretKey` are not parsed by the service. `developerKey` is only used on the CZ88 website and is not required
+   at runtime.
 
     ```shell
-    ./main -developerKey=developerKey -fileKey=fileKey -secretKey=secretKey
+    export fileKey=your_fileKey
+    export secretKey=your_secretKey
+    export dbPath=./cz_db
+    export PORT=80
+    ./main
     ```
+
+   Windows PowerShell:
+
+   ```powershell
+   $env:fileKey="your_fileKey"
+   $env:secretKey="your_secretKey"
+   $env:dbPath="./cz_db"
+   $env:PORT="80"
+   ./main
+   ```
+
+   Common optional settings: `HOST`, `GIN_MODE`, `v4File`, `v6File`, `REDIS_ENABLED`, `REDIS_ADDR`,
+   `METRICS_REDIS_ENABLED`, `METRICS_API_KEY`, `DB_UPDATE_ENABLED`, and `DB_UPDATE_INTERVAL`.
 
 4. Access
 

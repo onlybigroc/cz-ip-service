@@ -33,29 +33,39 @@ var (
 	ipQueryCountLock sync.RWMutex
 
 	// Redis客户端
-	redisClient *redis.Client
+	redisClient     *redis.Client
+	redisClientLock sync.RWMutex
 )
 
 // 常量定义
 const (
-	MetricsRedisKey  = "ip_service:metrics" // 存储metrics的Redis键
-	maxIPQueryCount  = 10000                // IP查询统计map最大容量
+	MetricsRedisKey = "ip_service:metrics" // 存储metrics的Redis键
+	maxIPQueryCount = 10000                // IP查询统计map最大容量
 )
 
 // InitRedisClient 初始化Redis客户端用于metrics永久存储
 func InitRedisClient(_redisClient *redis.Client) error {
+	redisClientLock.Lock()
 	redisClient = _redisClient
+	redisClientLock.Unlock()
 	// 尝试加载现有数据
 	return LoadMetricsFromRedis()
 }
 
+func getRedisClient() *redis.Client {
+	redisClientLock.RLock()
+	defer redisClientLock.RUnlock()
+	return redisClient
+}
+
 // LoadMetricsFromRedis 从Redis加载metrics统计数据
 func LoadMetricsFromRedis() error {
-	if redisClient == nil {
+	client := getRedisClient()
+	if client == nil {
 		return nil
 	}
 
-	data, err := redisClient.Get(context.Background(), MetricsRedisKey).Result()
+	data, err := client.Get(context.Background(), MetricsRedisKey).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			// 键不存在，不是错误
@@ -116,7 +126,8 @@ func LoadMetricsFromRedis() error {
 
 // SaveMetricsToRedis 将当前metrics数据保存到Redis
 func SaveMetricsToRedis() error {
-	if redisClient == nil {
+	client := getRedisClient()
+	if client == nil {
 		return nil
 	}
 
@@ -126,7 +137,7 @@ func SaveMetricsToRedis() error {
 		return err
 	}
 
-	return redisClient.Set(context.Background(), MetricsRedisKey, data, 0).Err() // 0表示永不过期
+	return client.Set(context.Background(), MetricsRedisKey, data, 0).Err() // 0表示永不过期
 }
 
 // RecordRequest 记录请求
@@ -270,7 +281,7 @@ func GetMetricsForStorage() map[string]interface{} {
 
 // ScheduleMetricsPersistence 定期将metrics数据保存到Redis
 func ScheduleMetricsPersistence(ctx context.Context, interval time.Duration) {
-	if redisClient == nil {
+	if getRedisClient() == nil {
 		return
 	}
 
@@ -292,14 +303,15 @@ func ScheduleMetricsPersistence(ctx context.Context, interval time.Duration) {
 	}()
 }
 
-// CloseRedisClient 关闭Redis连接
-func CloseRedisClient() {
-	if redisClient != nil {
-		// 保存最终数据
-		_ = SaveMetricsToRedis()
-
-		// 关闭连接
-		redisClient.Close()
+// CloseRedisClient 保存metrics并解除对共享Redis客户端的引用。
+func CloseRedisClient() error {
+	client := getRedisClient()
+	if client != nil {
+		err := SaveMetricsToRedis()
+		redisClientLock.Lock()
 		redisClient = nil
+		redisClientLock.Unlock()
+		return err
 	}
+	return nil
 }

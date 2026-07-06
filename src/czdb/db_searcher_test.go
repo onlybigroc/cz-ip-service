@@ -1,39 +1,51 @@
 package czdb
 
 import (
-	"cz-ip-service/src/constant"
+	"os"
 	"testing"
+
+	"cz-ip-service/src/constant"
 )
 
-var Ipv6DbPath = "D:\\360MoveData\\Users\\meet-hive\\Desktop\\czdb\\cz88_public_v6.czdb"
-var Ipv4DbPath = "D:\\360MoveData\\Users\\meet-hive\\Desktop\\czdb\\cz88_public_v4.czdb"
-var KEY = "xxxx"
-var IPV4 = "112.91.94.38"
-var IPV6 = "240e:456:230:6dac:f862:6bff:fe95:5108"
+const (
+	envV4Path    = "CZDB_TEST_V4_PATH"
+	envV6Path    = "CZDB_TEST_V6_PATH"
+	envSecretKey = "CZDB_TEST_SECRET_KEY"
+	testIPV4     = "112.91.94.38"
+	testIPV6     = "240e:456:230:6dac:f862:6bff:fe95:5108"
+)
 
 func TestMemoryIPV4(t *testing.T) {
-	performQuery(IPV4, Ipv4DbPath, constant.MEMORY, t)
+	dbPath, key := requireCZDBTestConfig(t, envV4Path)
+	performQuery(testIPV4, dbPath, key, constant.MEMORY, t)
 }
 
 func TestMemoryIPV6(t *testing.T) {
-	performQuery(IPV6, Ipv6DbPath, constant.MEMORY, t)
+	dbPath, key := requireCZDBTestConfig(t, envV6Path)
+	performQuery(testIPV6, dbPath, key, constant.MEMORY, t)
 }
 
-func performQuery(ip, dbPath string, queryType constant.QueryType, t *testing.T) {
-	// 执行查询操作
-	searcher, err := NewDbSearcher(dbPath, queryType, KEY)
-	if err != nil {
-		t.Errorf("NewDbSearcher failed: %v", err)
-		return
+func requireCZDBTestConfig(t *testing.T, pathEnv string) (string, string) {
+	t.Helper()
+	dbPath := os.Getenv(pathEnv)
+	key := os.Getenv(envSecretKey)
+	if dbPath == "" || key == "" {
+		t.Skipf("set %s and %s to run real czdb search test", pathEnv, envSecretKey)
 	}
+	return dbPath, key
+}
 
-	// 执行查询操作
+func performQuery(ip, dbPath, key string, queryType constant.QueryType, t *testing.T) {
+	t.Helper()
+	searcher, err := NewDbSearcher(dbPath, queryType, key)
+	if err != nil {
+		t.Fatalf("NewDbSearcher failed: %v", err)
+	}
+	defer searcher.Close()
+
 	result, err := searcher.Search(ip)
 	if err != nil {
-		t.Errorf("Search failed: %v", err)
-		return
+		t.Fatalf("Search failed: %v", err)
 	}
-
-	// 打印查询结果
 	t.Logf("Query result: %v", result)
 }

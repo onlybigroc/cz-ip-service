@@ -23,7 +23,7 @@ func InitApiHome(group *gin.RouterGroup, searchService *service.SearchService) {
 
 func (c *HomeController) Home(ctx *gin.Context) {
 	ip := ctx.ClientIP()
-	ipInfo, err := c.SearchService.Search(ctx, ip)
+	ipInfo, err := c.SearchService.Search(ctx.Request.Context(), ip)
 	if err != nil {
 		ipInfo = &vo.IPInfo{IP: ip}
 	}

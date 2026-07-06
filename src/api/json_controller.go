@@ -47,10 +47,10 @@ func (c *SearchController) Search(ctx *gin.Context) {
 		ip = ctx.ClientIP()
 	}
 	if !utils.IsValidIP(ip) {
-		ctx.JSON(http.StatusBadRequest, res.Error(fmt.Errorf("invalid ip format: %s", ip)))
+		ctx.JSON(http.StatusBadRequest, res.ErrorCode(http.StatusBadRequest, fmt.Errorf("invalid ip format: %s", ip)))
 		return
 	}
-	ipInfo, err := c.SearchService.Search(ctx, ip)
+	ipInfo, err := c.SearchService.Search(ctx.Request.Context(), ip)
 	if err != nil {
 		ctx.JSON(http.StatusInternalServerError, res.Error(err))
 		return
@@ -70,14 +70,14 @@ func (c *SearchController) BatchSearch(ctx *gin.Context) {
 	}()
 
 	req := vo.Reqs{}
-	if err := ctx.Bind(&req); err != nil {
-		ctx.JSON(http.StatusBadRequest, res.Error(err))
+	if err := ctx.ShouldBind(&req); err != nil {
+		ctx.JSON(http.StatusBadRequest, res.ErrorCode(http.StatusBadRequest, err))
 		return
 	}
 
 	valid, errMsg := utils.ValidateIPList(req.IPs, 100)
 	if !valid {
-		ctx.JSON(http.StatusBadRequest, res.Error(errors.New(errMsg)))
+		ctx.JSON(http.StatusBadRequest, res.ErrorCode(http.StatusBadRequest, errors.New(errMsg)))
 		return
 	}
 
@@ -86,6 +86,7 @@ func (c *SearchController) BatchSearch(ctx *gin.Context) {
 	var wg sync.WaitGroup
 	data := make([]*vo.IPInfo, len(req.IPs))
 	errChan := make(chan error, len(req.IPs))
+	reqCtx := ctx.Request.Context()
 
 	for i, ip := range req.IPs {
 		wg.Add(1)
@@ -94,7 +95,7 @@ func (c *SearchController) BatchSearch(ctx *gin.Context) {
 			semaphore <- struct{}{}        // 获取信号量
 			defer func() { <-semaphore }() // 释放信号量
 
-			ipInfo, err := c.SearchService.Search(ctx, ipAddr)
+			ipInfo, err := c.SearchService.Search(reqCtx, ipAddr)
 			if err != nil {
 				errChan <- err
 				return

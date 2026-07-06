@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"cz-ip-service/src/constant"
 	"cz-ip-service/src/czdb"
 	"cz-ip-service/src/utils"
@@ -12,12 +13,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/caarlos0/env/v11"
-	"github.com/gin-gonic/gin"
 )
 
 type SearchService struct {
@@ -30,22 +31,35 @@ type SearchService struct {
 }
 
 func NewSearchService() *SearchService {
-	service := &SearchService{}
-	service.Config = &vo.Config{}
+	service := &SearchService{
+		Config: &vo.Config{},
+	}
 	err := env.Parse(service.Config)
 	if err != nil {
 		panic(err)
 	}
+
+	if localDir, err := service.findLatestLocalDBDir(); err != nil {
+		utils.Log.Warnf("find local czdb failed: %v", err)
+	} else if localDir != "" {
+		if err = service._LoadDBFile(localDir); err != nil {
+			utils.Log.Warnf("load local czdb failed, dir: %s, error: %v", localDir, err)
+		} else {
+			utils.Log.Infof("local czdb loaded, dir: %s, version: %s", localDir, service.LatestVersion)
+		}
+	}
+
 	log, err := service.UpdateDBFile()
-	if err != nil {
+	if err != nil && !service.hasDBSearchers() {
 		panic(err)
+	} else if err != nil {
+		utils.Log.Warnf("czdb remote update skipped, using local db, error: %v", err)
+	} else {
+		utils.Log.Infof("czdb init complete, log: %v", log)
 	}
-	utils.Log.Infof("czdb init complete, log: %v", log)
-	service.LatestVersion, err = service.GetCZLatestVersion()
-	if err != nil {
-		panic(err)
+	if !service.hasDBSearchers() {
+		panic("czdb init failed: no database loaded")
 	}
-	utils.Log.Infof("czdb init complete, latestVersion: %v", service.LatestVersion)
 
 	// 初始化Redis缓存
 	service.RedisCache = NewRedisCacheService(service.Config)
@@ -85,9 +99,12 @@ func (s *SearchService) _DownloadDBFile() (datePath string, err error) {
 		}
 	} else {
 		// 目录已存在，检查数据库文件是否完整
-		v4Exist, _ := utils.IsFileExist(filepath.Join(dbPath, s.Config.V4File))
-		v6Exist, _ := utils.IsFileExist(filepath.Join(dbPath, s.Config.V6File))
-		if v4Exist || v6Exist {
+		complete, checkErr := s.isDBDirComplete(datePath)
+		if checkErr != nil {
+			err = checkErr
+			return
+		}
+		if complete {
 			return
 		}
 		// 文件不完整，继续重新下载
@@ -104,6 +121,48 @@ func (s *SearchService) _DownloadDBFile() (datePath string, err error) {
 	}
 	return
 }
+
+func (s *SearchService) isDBDirComplete(dateDir string) (bool, error) {
+	dbPath := filepath.Join(s.Config.DbPath, dateDir)
+	v4Exist, err := utils.IsFileExist(filepath.Join(dbPath, s.Config.V4File))
+	if err != nil {
+		return false, err
+	}
+	v6Exist, err := utils.IsFileExist(filepath.Join(dbPath, s.Config.V6File))
+	if err != nil {
+		return false, err
+	}
+	return v4Exist && v6Exist, nil
+}
+
+func (s *SearchService) findLatestLocalDBDir() (string, error) {
+	exist, err := utils.IsDirExist(s.Config.DbPath)
+	if err != nil || !exist {
+		return "", err
+	}
+
+	entries, err := os.ReadDir(s.Config.DbPath)
+	if err != nil {
+		return "", err
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].Name() > entries[j].Name()
+	})
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		complete, err := s.isDBDirComplete(entry.Name())
+		if err != nil {
+			return "", err
+		}
+		if complete {
+			return entry.Name(), nil
+		}
+	}
+	return "", nil
+}
+
 func (s *SearchService) _DeleteHistoryFile(dateDir string) error {
 	// 检查文件夹是否存在
 	exist, err := utils.IsDirExist(s.Config.DbPath)
@@ -126,6 +185,9 @@ func (s *SearchService) _DeleteHistoryFile(dateDir string) error {
 			if info.Name() == dateDir {
 				continue
 			}
+			if !info.IsDir() {
+				continue
+			}
 			err = utils.DeleteDir(filepath.Join(s.Config.DbPath, file.Name()))
 			if err != nil {
 				return err
@@ -135,57 +197,86 @@ func (s *SearchService) _DeleteHistoryFile(dateDir string) error {
 	return nil
 }
 func (s *SearchService) _LoadDBFile(newDir string) error {
+	v4Searcher, v6Searcher, version, err := s.newDBSearchers(newDir)
+	if err != nil {
+		return err
+	}
+
+	oldV4Searcher, oldV6Searcher := s.swapDBSearchers(v4Searcher, v6Searcher, version)
+	closeDBSearchers(oldV4Searcher, oldV6Searcher)
+	return nil
+}
+
+func (s *SearchService) newDBSearchers(newDir string) (*czdb.DbSearcher, *czdb.DbSearcher, string, error) {
+	complete, err := s.isDBDirComplete(newDir)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if !complete {
+		return nil, nil, "", fmt.Errorf("czdb directory %s is incomplete, both %s and %s are required", newDir, s.Config.V4File, s.Config.V6File)
+	}
+
+	v4Searcher, err := czdb.NewDbSearcher(filepath.Join(s.Config.DbPath, newDir, s.Config.V4File), constant.MEMORY, s.Config.SecretKey)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	v6Searcher, err := czdb.NewDbSearcher(filepath.Join(s.Config.DbPath, newDir, s.Config.V6File), constant.MEMORY, s.Config.SecretKey)
+	if err != nil {
+		v4Searcher.Close()
+		return nil, nil, "", err
+	}
+
+	return v4Searcher, v6Searcher, fmt.Sprintf("%d", v4Searcher.Version), nil
+}
+
+func (s *SearchService) swapDBSearchers(v4Searcher, v6Searcher *czdb.DbSearcher, version string) (*czdb.DbSearcher, *czdb.DbSearcher) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	// 检查文件是否存在
-	existV4, err := utils.IsFileExist(filepath.Join(s.Config.DbPath, newDir, s.Config.V4File))
-	if err != nil {
-		return err
+	oldV4Searcher := s.IPV4Search
+	oldV6Searcher := s.IPV6Search
+	s.IPV4Search = v4Searcher
+	s.IPV6Search = v6Searcher
+	if version != "" {
+		s.LatestVersion = version
 	}
-	existV6, err := utils.IsFileExist(filepath.Join(s.Config.DbPath, newDir, s.Config.V6File))
-	if err != nil {
-		return err
-	}
-	if existV4 {
-		s.IPV4Search, err = czdb.NewDbSearcher(filepath.Join(s.Config.DbPath, newDir, s.Config.V4File), constant.MEMORY, s.Config.SecretKey)
-		if err != nil {
-			return err
+	return oldV4Searcher, oldV6Searcher
+}
+
+func closeDBSearchers(searchers ...*czdb.DbSearcher) {
+	for _, searcher := range searchers {
+		if searcher != nil {
+			searcher.Close()
 		}
 	}
-	if existV6 {
-		s.IPV6Search, err = czdb.NewDbSearcher(filepath.Join(s.Config.DbPath, newDir, s.Config.V6File), constant.MEMORY, s.Config.SecretKey)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (s *SearchService) _UnLoadDBFile() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.IPV6Search != nil {
-		s.IPV6Search.Close()
-		s.IPV6Search = nil
-	}
-	if s.IPV4Search != nil {
-		s.IPV4Search.Close()
-		s.IPV4Search = nil
-	}
+	oldV4Searcher := s.IPV4Search
+	oldV6Searcher := s.IPV6Search
+	s.IPV4Search = nil
+	s.IPV6Search = nil
+	s.mu.Unlock()
+	closeDBSearchers(oldV4Searcher, oldV6Searcher)
 	return nil
 }
 
-func (s *SearchService) Search(ctx *gin.Context, ip string) (*vo.IPInfo, error) {
-	start := time.Now()
-	if strings.Trim(ip, " ") == "" {
-		ip = ctx.ClientIP()
-	}
+func (s *SearchService) hasDBSearchers() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.IPV4Search != nil && s.IPV6Search != nil
+}
 
-	reqCtx := ctx.Request.Context()
+func (s *SearchService) Search(ctx context.Context, ip string) (*vo.IPInfo, error) {
+	start := time.Now()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ip = strings.TrimSpace(ip)
 
 	// 检查Redis缓存
-	if s.Config.RedisEnabled {
-		if cachedInfo, found := s.RedisCache.Get(reqCtx, ip); found {
+	if s.Config.RedisEnabled && s.RedisCache != nil {
+		if cachedInfo, found := s.RedisCache.Get(ctx, ip); found {
 			// 更新访问时间
 			cachedInfo.Time = time.Since(start).Microseconds()
 			return cachedInfo, nil
@@ -220,8 +311,8 @@ func (s *SearchService) Search(ctx *gin.Context, ip string) (*vo.IPInfo, error) 
 	ipInfoVO.Time = time.Since(start).Microseconds()
 
 	// 写入Redis缓存
-	if s.Config.RedisEnabled {
-		_ = s.RedisCache.Set(reqCtx, ip, ipInfoVO)
+	if s.Config.RedisEnabled && s.RedisCache != nil {
+		_ = s.RedisCache.Set(ctx, ip, ipInfoVO)
 	}
 
 	return ipInfoVO, nil
@@ -242,11 +333,6 @@ func (s *SearchService) UpdateDBFile() (string, error) {
 	datePath, err := s._DownloadDBFile()
 	if err != nil {
 		return fmt.Sprintf("下载数据库文件错误：%v", err.Error()), err
-	}
-	// 卸载数据库
-	err = s._UnLoadDBFile()
-	if err != nil {
-		return fmt.Sprintf("卸载数据库错误：%v", err.Error()), err
 	}
 	// 加载数据库
 	err = s._LoadDBFile(datePath)

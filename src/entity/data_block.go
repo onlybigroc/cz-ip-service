@@ -34,11 +34,16 @@ func NewDataBlock(region []byte, dataPtr int) *DataBlock {
 
 // GetRegion 返回此数据块的区域。
 func (db *DataBlock) GetRegion(geoMapData []byte, columnSelection int64) string {
-	result, err := db.unpack(geoMapData, columnSelection)
+	result, err := db.GetRegionWithError(geoMapData, columnSelection)
 	if err != nil {
 		return "null"
 	}
 	return result
+}
+
+// GetRegionWithError 返回区域，并将解包错误传给调用方。
+func (db *DataBlock) GetRegionWithError(geoMapData []byte, columnSelection int64) (string, error) {
+	return db.unpack(geoMapData, columnSelection)
 }
 
 // SetRegion 将此数据块的区域设置为指定值。
@@ -76,6 +81,9 @@ func (db *DataBlock) unpack(geoMapData []byte, columnSelection int64) (string, e
 
 	dataLen := int((geoPosMixSize >> 24) & 0xFF)
 	dataPtr := int(geoPosMixSize & 0x00FFFFFF)
+	if dataPtr < 0 || dataLen < 0 || dataPtr > len(geoMapData) || dataLen > len(geoMapData)-dataPtr {
+		return "", fmt.Errorf("invalid geo map data bounds: ptr=%d len=%d size=%d", dataPtr, dataLen, len(geoMapData))
+	}
 
 	regionData := geoMapData[dataPtr : dataPtr+dataLen]
 	var sb strings.Builder

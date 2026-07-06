@@ -49,10 +49,10 @@ func (c *MsgPackController) Search(ctx *gin.Context) {
 		ip = ctx.ClientIP()
 	}
 	if !utils.IsValidIP(ip) {
-		ctx.Data(http.StatusBadRequest, binding.MIMEMSGPACK2, res.ErrorMsgpack(fmt.Errorf("invalid ip format: %s", ip)))
+		ctx.Data(http.StatusBadRequest, binding.MIMEMSGPACK2, res.ErrorMsgpackCode(http.StatusBadRequest, fmt.Errorf("invalid ip format: %s", ip)))
 		return
 	}
-	ipInfo, err := c.SearchService.Search(ctx, ip)
+	ipInfo, err := c.SearchService.Search(ctx.Request.Context(), ip)
 	if err != nil {
 		ctx.Data(http.StatusInternalServerError, binding.MIMEMSGPACK2, res.ErrorMsgpack(err))
 		return
@@ -73,14 +73,14 @@ func (c *MsgPackController) BatchSearch(ctx *gin.Context) {
 	}()
 
 	req := vo.Reqs{}
-	if err := ctx.Bind(&req); err != nil {
-		ctx.Data(http.StatusBadRequest, binding.MIMEMSGPACK2, res.ErrorMsgpack(err))
+	if err := ctx.ShouldBind(&req); err != nil {
+		ctx.Data(http.StatusBadRequest, binding.MIMEMSGPACK2, res.ErrorMsgpackCode(http.StatusBadRequest, err))
 		return
 	}
 
 	valid, errMsg := utils.ValidateIPList(req.IPs, 100)
 	if !valid {
-		ctx.Data(http.StatusBadRequest, binding.MIMEMSGPACK2, res.ErrorMsgpack(errors.New(errMsg)))
+		ctx.Data(http.StatusBadRequest, binding.MIMEMSGPACK2, res.ErrorMsgpackCode(http.StatusBadRequest, errors.New(errMsg)))
 		return
 	}
 
@@ -89,6 +89,7 @@ func (c *MsgPackController) BatchSearch(ctx *gin.Context) {
 	var wg sync.WaitGroup
 	data := make([]*vo.IPInfo, len(req.IPs))
 	errChan := make(chan error, len(req.IPs))
+	reqCtx := ctx.Request.Context()
 
 	for i, ip := range req.IPs {
 		wg.Add(1)
@@ -97,7 +98,7 @@ func (c *MsgPackController) BatchSearch(ctx *gin.Context) {
 			semaphore <- struct{}{}        // 获取信号量
 			defer func() { <-semaphore }() // 释放信号量
 
-			ipInfo, err := c.SearchService.Search(ctx, ipAddr)
+			ipInfo, err := c.SearchService.Search(reqCtx, ipAddr)
 			if err != nil {
 				errChan <- err
 				return

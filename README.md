@@ -86,11 +86,31 @@
     go build main.go
     ```
 
-3. 启动
+3. 配置并启动
+
+   程序通过环境变量读取配置，不读取 `-developerKey` / `-fileKey` / `-secretKey` 这类命令行参数。`developerKey`
+   仅用于在纯真官网管理密钥，服务运行时不需要配置。
 
     ``` shell
-    ./main -developerKey=developerKey -fileKey=fileKey -secretKey=secretKey
+    export fileKey=你的fileKey
+    export secretKey=你的secretKey
+    export dbPath=./cz_db
+    export PORT=80
+    ./main
     ```
+
+   Windows PowerShell:
+
+   ``` powershell
+   $env:fileKey="你的fileKey"
+   $env:secretKey="你的secretKey"
+   $env:dbPath="./cz_db"
+   $env:PORT="80"
+   ./main
+   ```
+
+   常用可选配置：`HOST`、`GIN_MODE`、`v4File`、`v6File`、`REDIS_ENABLED`、`REDIS_ADDR`、
+   `METRICS_REDIS_ENABLED`、`METRICS_API_KEY`、`DB_UPDATE_ENABLED`、`DB_UPDATE_INTERVAL`。
 
 4. 访问
 

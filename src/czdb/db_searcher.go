@@ -287,7 +287,7 @@ func (ds *DbSearcher) Search(ip string) (string, error) {
 	if dataBlock == nil {
 		return "", nil
 	}
-	return dataBlock.GetRegion(ds.geoMapData, ds.columnSelection), nil
+	return dataBlock.GetRegionWithError(ds.geoMapData, ds.columnSelection)
 }
 
 /**

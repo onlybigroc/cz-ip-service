@@ -24,6 +24,9 @@ func main() {
 
 	gin.SetMode(searchService.Config.GinMode)
 	r := gin.Default()
+	if err := r.SetTrustedProxies(nil); err != nil {
+		utils.Log.Fatalf("failed to configure trusted proxies: %v", err)
+	}
 
 	// 初始化Metrics Redis存储
 	metricsCtx, metricsCancel := context.WithCancel(context.Background())
@@ -89,10 +92,10 @@ func main() {
 
 	// 关闭服务连接
 	utils.Log.Info("Closing service connections...")
+	if err := metrics.CloseRedisClient(); err != nil {
+		utils.Log.Warnf("Failed to save metrics before shutdown: %v", err)
+	}
 	searchService.Close()
-
-	// 关闭Metrics Redis连接
-	metrics.CloseRedisClient()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

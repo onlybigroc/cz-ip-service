@@ -697,8 +697,7 @@
             })
             .catch(error => {
                 console.error('获取指标数据出错:', error);
-                // 出错时使用模拟数据作为回退方案
-                fallbackToMockData();
+                showMetricsUnavailable(error.message);
             });
     }
 
@@ -708,20 +707,22 @@
         const minTime = metricsData.min_response_time_ms || 0;
         const maxTime = metricsData.max_response_time_ms || 0;
 
-        // 生成模拟的响应时间分布数据
-        // 在实际应用中，这部分数据应该从后端API获取
         let responseTimeDistribution = [];
-        if (maxTime > minTime) {
-            // 创建一个在最小和最大响应时间之间的随机分布
-            const range = maxTime - minTime;
-            const step = range / 9;
-            for (let i = 0; i < 9; i++) {
-                const height = Math.random() * 0.5 + 0.2; // 0.2 到 0.7 之间的高度
-                responseTimeDistribution.push(height);
-            }
+        if (maxTime > 0) {
+            const normalize = value => Math.max(0.08, Math.min(1, value / maxTime));
+            responseTimeDistribution = [
+                normalize(minTime),
+                normalize((minTime + avgTime) / 2),
+                normalize(avgTime),
+                normalize((avgTime + maxTime) / 2),
+                normalize(maxTime),
+                normalize((avgTime + maxTime) / 2),
+                normalize(avgTime),
+                normalize((minTime + avgTime) / 2),
+                normalize(minTime)
+            ];
         } else {
-            // 如果没有足够的数据，就使用默认值
-            responseTimeDistribution = [0.2, 0.4, 0.6, 0.8, 1.0, 0.8, 0.6, 0.4, 0.2];
+            responseTimeDistribution = [0, 0, 0, 0, 0, 0, 0, 0, 0];
         }
 
         // 更新图表
@@ -747,66 +748,28 @@
         });
     }
 
-    // 当API请求失败时的回退方案
-    function fallbackToMockData() {
-        // 请求统计数据
-        const totalRequests = Math.floor(Math.random() * 9000) + 1000;
-        const successRequests = Math.floor(totalRequests * (Math.random() * 0.1 + 0.89)); // 89%-99%成功率
-        const failedRequests = totalRequests - successRequests;
-        const qps = Math.floor(totalRequests / 60);
-        
-        document.getElementById('metrics-total-requests').textContent = totalRequests.toLocaleString();
-        document.getElementById('metrics-success-requests').textContent = successRequests.toLocaleString();
-        document.getElementById('metrics-failed-requests').textContent = failedRequests.toLocaleString();
-        document.getElementById('metrics-qps').textContent = qps.toLocaleString();
+    function showMetricsUnavailable(message) {
+        document.getElementById('metrics-total-requests').textContent = '-';
+        document.getElementById('metrics-success-requests').textContent = '-';
+        document.getElementById('metrics-failed-requests').textContent = '-';
+        document.getElementById('metrics-qps').textContent = '-';
+        document.getElementById('metrics-avg-response-time').textContent = '-';
+        document.getElementById('metrics-min-response-time').textContent = '-';
+        document.getElementById('metrics-max-response-time').textContent = '-';
+        document.getElementById('metrics-availability').textContent = '加载失败';
+        document.getElementById('metrics-availability-bar').style.width = '0%';
+        document.getElementById('metrics-success-percentage').textContent = '-';
 
-        // 响应时间数据
-        const avgResponseTime = Math.floor(Math.random() * 4) + 1; // 1-5ms
-        const minResponseTime = Math.max(1, avgResponseTime - Math.floor(Math.random() * 2)); // 小于平均值
-        const maxResponseTime = avgResponseTime + Math.floor(Math.random() * 10); // 大于平均值
-        
-        document.getElementById('metrics-avg-response-time').textContent = avgResponseTime + 'ms';
-        document.getElementById('metrics-min-response-time').textContent = minResponseTime + 'ms';
-        document.getElementById('metrics-max-response-time').textContent = maxResponseTime + 'ms';
-
-        // 可用性数据
-        const availability = (successRequests / totalRequests * 100).toFixed(2);
-        document.getElementById('metrics-availability').textContent = availability + '%';
-        document.getElementById('metrics-availability-bar').style.width = availability + '%';
-        document.getElementById('metrics-success-percentage').textContent = availability + '%';
-
-        // 随机生成热门IP数据
         const topIpsContainer = document.getElementById('top-ips-container');
-        let ipHtml = '<div class="space-y-2">';
-        
-        const mockIPs = [
-            '8.8.8.8', '114.114.114.114', '223.5.5.5', '1.1.1.1', 
-            '192.168.1.1', '10.0.0.1', '172.16.0.1', '2001:4860:4860::8888'
-        ];
-        
-        mockIPs.forEach((ip, index) => {
-            const count = Math.floor(Math.random() * 900) + 100;
-            ipHtml += `
-                <div class="flex items-center justify-between">
-                    <div class="flex items-center">
-                        <span class="text-gray-600 text-sm mr-2">${index + 1}.</span>
-                        <span class="font-medium">${ip}</span>
-                    </div>
-                    <span class="text-blue-600 text-sm">${count}次</span>
-                </div>
-            `;
-        });
-        
-        ipHtml += '</div>';
-        topIpsContainer.innerHTML = ipHtml;
+        topIpsContainer.textContent = '';
+        const emptyState = document.createElement('div');
+        emptyState.className = 'text-red-500 text-center py-6';
+        emptyState.textContent = message ? `指标加载失败：${message}` : '指标加载失败';
+        topIpsContainer.appendChild(emptyState);
 
-        // 更新响应时间图表
-        const mockMetricsData = {
-            avg_response_time_ms: avgResponseTime,
-            min_response_time_ms: minResponseTime,
-            max_response_time_ms: maxResponseTime
-        };
-        updateResponseTimeChart(mockMetricsData);
+        document.querySelectorAll('.response-time-chart div').forEach(bar => {
+            bar.style.height = '0%';
+        });
     }
 
     // 初始化指标数据
