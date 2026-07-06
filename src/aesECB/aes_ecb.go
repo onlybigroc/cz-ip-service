@@ -5,6 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/base64"
+	"fmt"
 )
 
 func PKCS5Padding(ciphertext []byte, blockSize int) []byte {
@@ -13,10 +14,19 @@ func PKCS5Padding(ciphertext []byte, blockSize int) []byte {
 	return append(ciphertext, padtext...)
 }
 
-func PKCS5UnPadding(origData []byte) []byte {
+func PKCS5UnPadding(origData []byte) ([]byte, error) {
 	length := len(origData)
+	if length == 0 {
+		return nil, fmt.Errorf("invalid padding: empty data")
+	}
 	unpadding := int(origData[length-1])
-	return origData[:(length - unpadding)]
+	if unpadding < 1 || unpadding > aes.BlockSize {
+		return nil, fmt.Errorf("invalid padding: %d", unpadding)
+	}
+	if unpadding > length {
+		return nil, fmt.Errorf("invalid padding: padding length exceeds data length")
+	}
+	return origData[:(length - unpadding)], nil
 }
 
 func AesEncrypt(origData, key []byte) ([]byte, error) {
@@ -40,7 +50,10 @@ func AesDecrypt(crypted, key []byte) ([]byte, error) {
 	blockMode := NewECBDecrypter(block)
 	origData := make([]byte, len(crypted))
 	blockMode.CryptBlocks(origData, crypted)
-	origData = PKCS5UnPadding(origData)
+	origData, err = PKCS5UnPadding(origData)
+	if err != nil {
+		return nil, err
+	}
 	return origData, nil
 }
 
