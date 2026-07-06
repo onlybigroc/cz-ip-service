@@ -40,20 +40,16 @@ func main() {
 	var closeMetricsRedisClient func()
 	if searchService.Config.MetricsRedisEnabled {
 		var err error
-		if searchService.RedisCache != nil && searchService.RedisCache.Client != nil {
-			err = metrics.InitRedisClient(searchService.RedisCache.Client)
+		metricsRedisClient, clientErr := service.NewRedisClient(searchService.Config)
+		if clientErr != nil {
+			err = clientErr
 		} else {
-			metricsRedisClient, clientErr := service.NewRedisClient(searchService.Config)
-			if clientErr != nil {
-				err = clientErr
+			err = metrics.InitRedisClient(metricsRedisClient)
+			if err != nil {
+				_ = metricsRedisClient.Close()
 			} else {
-				err = metrics.InitRedisClient(metricsRedisClient)
-				if err != nil {
+				closeMetricsRedisClient = func() {
 					_ = metricsRedisClient.Close()
-				} else {
-					closeMetricsRedisClient = func() {
-						_ = metricsRedisClient.Close()
-					}
 				}
 			}
 		}

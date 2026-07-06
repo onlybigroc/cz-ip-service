@@ -26,7 +26,6 @@ type SearchService struct {
 	LatestVersion string
 	IPV4Search    *czdb.DbSearcher
 	IPV6Search    *czdb.DbSearcher
-	RedisCache    *RedisCacheService
 	mu            sync.RWMutex
 	updateMu      sync.Mutex
 }
@@ -72,15 +71,6 @@ func NewSearchService() *SearchService {
 	}
 	if !service.hasDBSearchers() {
 		panic("czdb init failed: no database loaded")
-	}
-
-	// 初始化Redis缓存
-	service.RedisCache, err = NewRedisCacheService(service.Config)
-	if err != nil {
-		panic(fmt.Errorf("redis cache init failed: %w", err))
-	}
-	if service.Config.RedisEnabled {
-		utils.Log.Infof("Redis cache initialized, address: %v", service.Config.RedisAddr)
 	}
 
 	return service
@@ -340,15 +330,6 @@ func (s *SearchService) Search(ctx context.Context, ip string) (*vo.IPInfo, erro
 	}
 	ip = strings.TrimSpace(ip)
 
-	// 检查Redis缓存
-	if s.Config.RedisEnabled && s.RedisCache != nil {
-		if cachedInfo, found := s.RedisCache.Get(ctx, ip); found {
-			// 更新访问时间
-			cachedInfo.Time = time.Since(start).Microseconds()
-			return cachedInfo, nil
-		}
-	}
-
 	// 检查IP类型
 	ipType := s.CheckIpVersion(ip)
 	if ipType == constant.Invalid {
@@ -375,11 +356,6 @@ func (s *SearchService) Search(ctx context.Context, ip string) (*vo.IPInfo, erro
 
 	ipInfoVO := vo.NewInfo(ipInfoStr, ip)
 	ipInfoVO.Time = time.Since(start).Microseconds()
-
-	// 写入Redis缓存
-	if s.Config.RedisEnabled && s.RedisCache != nil {
-		_ = s.RedisCache.Set(ctx, ip, ipInfoVO)
-	}
 
 	return ipInfoVO, nil
 }
@@ -488,9 +464,4 @@ func buildCZLatestVersionURL(fileKey string) (string, error) {
 func (s *SearchService) Close() {
 	// 关闭数据库连接
 	_ = s._UnLoadDBFile()
-
-	// 关闭Redis连接
-	if s.RedisCache != nil {
-		s.RedisCache.Close()
-	}
 }

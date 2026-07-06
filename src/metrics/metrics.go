@@ -24,7 +24,7 @@ var (
 	minResponseTime   uint64 = ^uint64(0)
 	maxResponseTime   uint64
 
-	// Redis缓存统计
+	// 查询缓存统计。当前内存查询模式不会更新，保留给历史指标和未来磁盘查询缓存。
 	cacheHits   uint64
 	cacheMisses uint64
 

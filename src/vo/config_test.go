@@ -13,7 +13,6 @@ func validTestConfig() *Config {
 		Port:                "80",
 		GinMode:             "debug",
 		RedisAddr:           "localhost:6379",
-		RedisCacheTime:      86400,
 		MetricsSaveInterval: 300,
 		DbUpdateInterval:    86400,
 	}
@@ -35,11 +34,10 @@ func TestConfigValidateRejectsInvalidPort(t *testing.T) {
 	}
 }
 
-func TestConfigValidateAllowsMetricsRedisWithoutQueryCache(t *testing.T) {
+func TestConfigValidateAllowsMetricsRedis(t *testing.T) {
 	cfg := validTestConfig()
-	cfg.RedisEnabled = false
 	cfg.MetricsRedisEnabled = true
 	if err := cfg.Validate(); err != nil {
-		t.Fatalf("Validate should allow metrics Redis without query cache: %v", err)
+		t.Fatalf("Validate should allow metrics Redis: %v", err)
 	}
 }

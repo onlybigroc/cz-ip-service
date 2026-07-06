@@ -19,12 +19,10 @@ type Config struct {
 	GinMode        string `env:"GIN_MODE" envDefault:"debug"`   // Gin模式(debug/release/test)
 	TrustedProxies string `env:"TRUSTED_PROXIES" envDefault:""` // 可信代理列表，逗号分隔；为空则不信任代理头
 
-	// Redis配置
-	RedisAddr      string `env:"REDIS_ADDR" envDefault:"localhost:6379"` // Redis地址
-	RedisPassword  string `env:"REDIS_PASSWORD" envDefault:""`           // Redis密码
-	RedisDB        int    `env:"REDIS_DB" envDefault:"0"`                // Redis数据库
-	RedisCacheTime int    `env:"REDIS_CACHE_TIME" envDefault:"86400"`    // Redis缓存时间(秒)，默认24小时
-	RedisEnabled   bool   `env:"REDIS_ENABLED" envDefault:"false"`       // 是否启用Redis缓存
+	// Redis连接配置，当前用于Metrics持久化
+	RedisAddr     string `env:"REDIS_ADDR" envDefault:"localhost:6379"` // Redis地址
+	RedisPassword string `env:"REDIS_PASSWORD" envDefault:""`           // Redis密码
+	RedisDB       int    `env:"REDIS_DB" envDefault:"0"`                // Redis数据库
 
 	// Metrics持久化配置
 	MetricsRedisEnabled bool   `env:"METRICS_REDIS_ENABLED" envDefault:"false"`  // 是否启用Metrics Redis存储
@@ -61,14 +59,6 @@ func (c *Config) Validate() error {
 	case "debug", "release", "test":
 	default:
 		return fmt.Errorf("GIN_MODE must be debug, release, or test")
-	}
-	if c.RedisEnabled {
-		if strings.TrimSpace(c.RedisAddr) == "" {
-			return fmt.Errorf("REDIS_ADDR is required when REDIS_ENABLED=true")
-		}
-		if c.RedisCacheTime <= 0 {
-			return fmt.Errorf("REDIS_CACHE_TIME must be greater than 0")
-		}
 	}
 	if c.MetricsRedisEnabled {
 		if strings.TrimSpace(c.RedisAddr) == "" {

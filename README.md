@@ -111,7 +111,7 @@
    ./main
    ```
 
-   常用可选配置：`HOST`、`GIN_MODE`、`v4File`、`v6File`、`REDIS_ENABLED`、`REDIS_ADDR`、
+   常用可选配置：`HOST`、`GIN_MODE`、`v4File`、`v6File`、`REDIS_ADDR`、
    `TRUSTED_PROXIES`、`METRICS_REDIS_ENABLED`、`METRICS_API_KEY`、`METRICS_EXPOSE_TOP_IPS`、
    `DB_UPDATE_ENABLED`、`DB_UPDATE_INTERVAL`。
 
@@ -119,8 +119,8 @@
    如果本地已有可用数据库但未配置 `fileKey`，服务会跳过远端更新检查并离线启动。
    `TRUSTED_PROXIES` 用逗号分隔，例如 `10.0.0.0/8,192.168.0.0/16`；为空时不会信任代理头。
 
-   Metrics Redis 持久化可单独通过 `METRICS_REDIS_ENABLED=true` 开启，不要求同时开启查询缓存
-   `REDIS_ENABLED`。`/metrics` 默认只返回已统计 IP 数量，不暴露查询过的 IP 明细；如确需展示明细，
+   当前内存查询模式不使用 Redis 缓存查询结果；后续如引入磁盘查询模式，再评估 Redis 查询缓存。
+   Metrics Redis 持久化可通过 `METRICS_REDIS_ENABLED=true` 开启。`/metrics` 默认只返回已统计 IP 数量，不暴露查询过的 IP 明细；如确需展示明细，
    设置 `METRICS_EXPOSE_TOP_IPS=true`，公网部署建议同时配置 `METRICS_API_KEY`。
 
 4. 访问

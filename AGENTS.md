@@ -14,7 +14,7 @@
 
 - `main.go`：应用启动、路由注册、优雅停机、定时任务上下文管理。
 - `src/api/`：HTTP 控制器。当前包含首页、JSON、MessagePack、Metrics 接口。
-- `src/service/`：业务服务。`SearchService` 管理数据库下载、加载、查询、Redis 缓存和连接关闭。
+- `src/service/`：业务服务。`SearchService` 管理数据库下载、加载、查询和连接关闭。
 - `src/czdb/`：纯真数据库解析和查询实现。
 - `src/metrics/`：请求量、响应耗时、IP 查询量、缓存命中等指标统计及 Redis 持久化。
 - `src/task/`：定时任务，目前用于数据库更新检查。
@@ -45,7 +45,7 @@
   - `secretKey`、`fileKey`：纯真数据库解密和下载相关密钥。
   - `dbPath`、`v4File`、`v6File`：数据库目录和文件名，默认 `./cz_db`、`cz88_public_v4.czdb`、`cz88_public_v6.czdb`。
   - `HOST`、`PORT`、`GIN_MODE`、`TRUSTED_PROXIES`：服务监听、Gin 模式和反向代理可信列表。
-  - `REDIS_ENABLED`、`REDIS_ADDR`、`REDIS_PASSWORD`、`REDIS_DB`、`REDIS_CACHE_TIME`：Redis 查询缓存。
+  - `REDIS_ADDR`、`REDIS_PASSWORD`、`REDIS_DB`：Redis 连接配置，当前用于 Metrics 持久化。
   - `METRICS_REDIS_ENABLED`、`METRICS_SAVE_INTERVAL`、`METRICS_API_KEY`、`METRICS_EXPOSE_TOP_IPS`：Metrics 持久化、接口鉴权和 IP 明细暴露控制。
   - `DB_UPDATE_ENABLED`、`DB_UPDATE_INTERVAL`：数据库定时更新。
 - 不要把真实 `secretKey`、`fileKey`、Redis 密码、Metrics API Key 写入代码、README、测试或提交记录。
@@ -69,7 +69,7 @@
 
 - 保持 JSON 与 MessagePack 控制器行为一致；新增校验、错误语义、批量逻辑时要同步两边。
 - `SearchService` 使用读写锁保护数据库 searcher 的加载、卸载和查询访问；涉及数据库热更新或并发查询时不要绕过锁。
-- Redis 查询缓存只在 `REDIS_ENABLED=true` 时启用，初始化失败会导致服务启动失败；Metrics Redis 持久化可通过 `METRICS_REDIS_ENABLED=true` 单独启用。
+- 当前内存查询模式不使用 Redis 缓存查询结果；后续如引入磁盘查询模式，再评估是否按查询模式启用 Redis 缓存。Metrics Redis 持久化可通过 `METRICS_REDIS_ENABLED=true` 单独启用。
 - 数据库更新流程会按远端版本创建目录，先下载/解压到临时目录，确认 v4/v6 文件完整后再加载并切换 searcher，最后清理历史目录；改动前先确认失败时不会留下不可用状态。
 - 批量查询使用 `constant.MaxConcurrent` 控制并发；调整并发或批量上限时要考虑数据库查询耗时、内存占用和接口超时。
 - `CheckUpdate`、`GetCZLatestVersion` 依赖纯真外部接口，修改 URL 或参数时要保留 `fileKey` 作为 `key` 查询参数的语义。

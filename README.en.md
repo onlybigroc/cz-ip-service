@@ -108,7 +108,7 @@ This project follows `go.mod`: Go 1.25 with toolchain `go1.25.11`.
    ./main
    ```
 
-   Common optional settings: `HOST`, `GIN_MODE`, `v4File`, `v6File`, `REDIS_ENABLED`, `REDIS_ADDR`,
+   Common optional settings: `HOST`, `GIN_MODE`, `v4File`, `v6File`, `REDIS_ADDR`,
    `TRUSTED_PROXIES`, `METRICS_REDIS_ENABLED`, `METRICS_API_KEY`, `METRICS_EXPOSE_TOP_IPS`,
    `DB_UPDATE_ENABLED`, and `DB_UPDATE_INTERVAL`.
 
@@ -117,8 +117,9 @@ This project follows `go.mod`: Go 1.25 with toolchain `go1.25.11`.
    is empty, the service skips the remote update check and starts offline. `TRUSTED_PROXIES` accepts a
    comma-separated list such as `10.0.0.0/8,192.168.0.0/16`; when empty, proxy headers are not trusted.
 
-   Metrics Redis persistence can be enabled with `METRICS_REDIS_ENABLED=true` without enabling query cache
-   `REDIS_ENABLED`. `/metrics` hides queried IP details by default and only exposes the tracked IP count.
+   The current in-memory query mode does not cache query results in Redis. If a disk query mode is introduced
+   later, Redis query caching can be reconsidered for that mode. Metrics Redis persistence can be enabled with
+   `METRICS_REDIS_ENABLED=true`. `/metrics` hides queried IP details by default and only exposes the tracked IP count.
    Set `METRICS_EXPOSE_TOP_IPS=true` only when those details are needed; for public deployments, configure
    `METRICS_API_KEY` as well.
 
