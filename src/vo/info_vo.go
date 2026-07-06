@@ -15,12 +15,12 @@ type Result[T any] struct {
 	Message string `json:"message" msgpack:"message,omitempty"` // 消息
 }
 type IPInfo struct {
-	IP       string `json:"ip" msgpack:"ip"`                // IP地址
-	Country  string `json:"country" msgpack:"country"`      // 国家
-	Province string `json:"province" msgpack:"province"`    // 省份
-	City     string `json:"city" msgpack:"city"`            // 市区
-	Isp      string `json:"isp" msgpack:"isp"`              // 运营商
-	Time     int64  `json:"time,omitempty" msgpack:"time,"` // 耗时
+	IP       string `json:"ip" msgpack:"ip"`            // IP地址
+	Country  string `json:"country" msgpack:"country"`  // 国家
+	Province string `json:"province" msgpack:"province"` // 省份
+	City     string `json:"city" msgpack:"city"`        // 市区
+	Isp      string `json:"isp" msgpack:"isp"`          // 运营商
+	Time     int64  `json:"time,omitempty" msgpack:"time"` // 耗时
 }
 
 func NewInfo(str string, ip string) *IPInfo {
@@ -32,17 +32,26 @@ func NewInfo(str string, ip string) *IPInfo {
 	if len(strArray) == 2 {
 		reArray := strings.Split(strArray[0], "–")
 		if len(reArray) >= 1 {
-			info.Country = strings.ReplaceAll(reArray[0], "0", "")
+			info.Country = clearPlaceholder(reArray[0])
 		}
 		if len(reArray) >= 2 {
-			info.Province = strings.ReplaceAll(reArray[1], "0", "")
+			info.Province = clearPlaceholder(reArray[1])
 		}
 		if len(reArray) >= 3 {
-			info.City = strings.ReplaceAll(reArray[2], "0", "")
+			info.City = clearPlaceholder(reArray[2])
 		}
-		info.Isp = strings.ReplaceAll(strArray[1], "0", "")
+		info.Isp = clearPlaceholder(strArray[1])
 	}
 	return info
+}
+
+// clearPlaceholder 清除占位符 "0"，仅当值为纯 "0" 时清空
+func clearPlaceholder(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "0" {
+		return ""
+	}
+	return s
 }
 
 func (info *IPInfo) ToString(seq ...string) string { // 返回字符串
